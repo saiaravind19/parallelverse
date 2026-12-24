@@ -17,7 +17,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Install packages (Linux)
@@ -49,7 +49,11 @@ jobs:
           test $code -eq 124   # still running when the time was up
       - name: Pack
         run: tools/package.sh build parallelverse-${{ matrix.name }} tools/release_notes/${{ matrix.name }}.txt
-      - uses: actions/upload-artifact@v4
+      - name: Test the packed programs
+        run: |
+          cd dist/parallelverse-${{ matrix.name }}/bin
+          ./sim2d_collision_test
+      - uses: actions/upload-artifact@v5
         with:
           name: parallelverse-${{ matrix.name }}
           path: dist/*.tar.gz

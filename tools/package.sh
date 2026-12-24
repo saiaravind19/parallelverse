@@ -21,10 +21,12 @@ cp third_party/nanopb/LICENSE.txt "$out/licenses/nanopb.txt"
     echo "Parallelverse, $name"
     echo
     [ -z "$needs" ] || { cat "$needs"; echo; }
-    echo "Run:"
-    echo "  bin/parallelverse scenes/sample.json --robots 100"
-    echo "  bin/sim2d_backend_test          # correctness test"
-    echo "  bin/sim2d_bench 64 300 200      # speed test: worlds, robots per world, steps"
+    echo "Run, from the bin folder:"
+    echo "  cd bin"
+    echo "  ./parallelverse ../scenes/sample.json --robots 100"
+    echo "  ./sim2d_collision_test"
+    echo "  ./sim2d_backend_test          # correctness test"
+    echo "  ./sim2d_bench 64 300 200      # speed test: worlds, robots per world, steps"
     echo
     echo "Documentation: https://github.com/saiaravind19/parallelverse"
 } > "$out/README.txt"

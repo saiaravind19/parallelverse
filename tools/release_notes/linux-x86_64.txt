@@ -1,4 +1,4 @@
 For Ubuntu 24.04 on x86_64, with a CPU that supports AVX2.
-Install:  sudo apt install libglfw3 libzmq5 libgl1
+Install:  sudo apt install libglfw3 libzmq5 libgl1 libopengl0
 With an NVIDIA RTX card and its driver, add --gpu. CUDA itself is not needed.
 The CPU version is tested. The GPU version was built but not yet run on an RTX card.
