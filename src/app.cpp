@@ -1,15 +1,28 @@
-// parallelverse: batch sim with a top-down GUI (resizable, full screen, minimise)
-// and ZeroMQ state/command channels.
-//
-// Usage: parallelverse [scene.json] [--robots N] [--max-robots M]
-//   --robots N      start every world with N automatically placed robots
-//   --max-robots M  robot slots per world (default: every movable cell)
-//   state   PUB tcp://*:5555  topic "/world_<w>/state"  protobuf WorldState
-//   command SUB tcp://*:5556  topics "/cmd_path"   protobuf PathCommand
-//                                    "/cmd_spawn"  protobuf SpawnCommand
-//                                    "/cmd_vel"    protobuf VelocityCommand
-//   service REP tcp://*:5557  ControlModeRequest -> ControlModeResponse
-//           (proto/sim2d_msgs.proto)
+/**
+ * @file app.cpp
+ * @brief `parallelverse`: the batch sim with a top-down GUI and ZeroMQ channels.
+ *
+ * @code{.unparsed}
+ * Usage: parallelverse [scene.json] [--robots N] [--max-robots M] [--gpu]
+ *   --robots N      start every world with N automatically placed robots
+ *   --max-robots M  robot slots per world (default: every movable cell)
+ *   --gpu           run the simulation on the NVIDIA GPU
+ *   state   PUB tcp://*:5555  topic "/world_<w>/state"  protobuf WorldState
+ *   command SUB tcp://*:5556  topics "/cmd_path"   protobuf PathCommand
+ *                                    "/cmd_spawn"  protobuf SpawnCommand
+ *                                    "/cmd_vel"    protobuf VelocityCommand
+ *   service REP tcp://*:5557  ControlModeRequest -> ControlModeResponse
+ *           (proto/sim2d_msgs.proto)
+ * @endcode
+ *
+ * Everything runs on one thread. Each frame: answer one control-mode
+ * request, read every waiting command, run the steps owed by
+ * `elapsed * speed / dt`, publish one WorldState per world after each step,
+ * and draw the GUI.
+ *
+ * @see docs/architecture.md, sections 2 and 3
+ * @see docs/communication.md
+ */
 
 #define GL_SILENCE_DEPRECATION
 #include <GLFW/glfw3.h>
@@ -36,18 +49,20 @@ using namespace sim2d;
 
 namespace {
 
-constexpr int kWinW = 1280;
-constexpr int kWinH = 800;
+constexpr int kWinW = 1280; ///< initial window width (px)
+constexpr int kWinH = 800;  ///< initial window height (px)
 
 // Topics use ROS-style names: /world_<w>/state and /cmd_path.
 // Bodies are protobuf (proto/sim2d_msgs.proto), encoded with nanopb.
 
+/// Context passed to the nanopb callback that writes the robots of one world.
 struct StateCtx {
-    const Manager *mgr;
-    uint32_t world;
-    uint32_t robots;
+    const Manager *mgr; ///< where states are read from
+    uint32_t world;     ///< world id
+    uint32_t robots;    ///< robots to write (ids 0..robots-1)
 };
 
+/// nanopb callback: write one `RobotState` submessage per robot in StateCtx.
 bool encodeRobots(pb_ostream_t *stream, const pb_field_t *field, void *const *arg)
 {
     const StateCtx *ctx = (const StateCtx *)*arg;
@@ -74,6 +89,16 @@ bool encodeRobots(pb_ostream_t *stream, const pb_field_t *field, void *const *ar
     return true;
 }
 
+/**
+ * @brief Encode and publish one world's WorldState on `/world_<w>/state`.
+ * @param pub    ZeroMQ PUB socket
+ * @param mgr    manager to read robot states from
+ * @param world  world id
+ * @param robots number of robots in that world
+ * @param step   step counter (header.seq); also gives stamp_ms = step * dt * 1000
+ * @param dt     seconds per step
+ * @param buf    scratch buffer, reused between calls
+ */
 void publishWorldState(void *pub, const Manager &mgr, uint32_t world,
                        uint32_t robots, uint64_t step, float dt,
                        std::vector<uint8_t> &buf)
@@ -99,6 +124,7 @@ void publishWorldState(void *pub, const Manager &mgr, uint32_t world,
     zmq_send(pub, buf.data(), os.bytes_written, 0);
 }
 
+/// nanopb callback: append each decoded Pose2D to the `std::vector<Vec2>` in `*arg`.
 bool decodePose(pb_istream_t *stream, const pb_field_t *, void **arg)
 {
     std::vector<Vec2> *pts = (std::vector<Vec2> *)*arg;
@@ -108,23 +134,34 @@ bool decodePose(pb_istream_t *stream, const pb_field_t *, void **arg)
     return true;
 }
 
+/// One decoded command from the SUB socket. Which fields are set depends on `kind`.
 struct Command {
-    enum Kind { Path, Spawn, Velocity } kind = Path;
-    uint32_t world = 0;
-    // Path
-    uint32_t robot = 0;
-    std::vector<Vec2> pts;
-    // Velocity
-    float linear = 0, angular = 0;
-    // Spawn
-    uint32_t count = 0;
-    bool hasPose = false;
-    float x = 0, y = 0, theta = 0;
-    float radius = 0, vmax = 0, amax = 0, omegamax = 0;  // 0 = default
+    /// Which topic the command came from.
+    enum Kind { Path, Spawn, Velocity };
+    Kind kind = Path;        ///< topic the command came from
+    uint32_t world = 0;      ///< world id (every kind)
+    uint32_t robot = 0;      ///< robot id (Path, Velocity)
+    std::vector<Vec2> pts;   ///< waypoints (Path)
+    float linear = 0;        ///< m/s (Velocity)
+    float angular = 0;       ///< rad/s (Velocity)
+    uint32_t count = 0;      ///< robots to place automatically (Spawn, when !hasPose)
+    bool hasPose = false;    ///< Spawn: place one robot at (x, y, theta)
+    float x = 0;             ///< Spawn pose x (m)
+    float y = 0;             ///< Spawn pose y (m)
+    float theta = 0;         ///< Spawn pose heading (rad)
+    float radius = 0;        ///< Spawn radius (m); 0 = default
+    float vmax = 0;          ///< Spawn top speed (m/s); 0 = default
+    float amax = 0;          ///< Spawn acceleration limit (m/s^2); 0 = default
+    float omegamax = 0;      ///< Spawn turn-rate limit (rad/s); 0 = default
 };
 
-// Reads one command if one is waiting. Returns 0 if none, 1 if a command was
-// read, -1 if a message was received but could not be decoded.
+/**
+ * @brief Read one command from the SUB socket, if one is waiting (non-blocking).
+ * @param sub      ZeroMQ SUB socket
+ * @param[out] cmd decoded command
+ * @return 0 if none was waiting, 1 if a command was read, -1 if a message
+ *         arrived but could not be decoded (or its topic is unknown)
+ */
 int pollCommand(void *sub, Command &cmd)
 {
     char topic[64];
@@ -184,8 +221,17 @@ int pollCommand(void *sub, Command &cmd)
     return -1;
 }
 
-// Answers one ControlModeRequest if one is waiting. Always replies, so the
-// REQ/REP pair never gets stuck.
+/**
+ * @brief Answer one ControlModeRequest, if one is waiting.
+ *
+ * The world is found by name, or by id when no name is given. Always sends a
+ * reply, including on errors, so the client's REQ socket never gets stuck.
+ * The reply's `mode` is the robot's mode after the request.
+ *
+ * @param rep   ZeroMQ REP socket
+ * @param mgr   manager whose robots are read or changed
+ * @param names world names, indexed by world id
+ */
 void serveControlMode(void *rep, Manager &mgr, const std::vector<std::string> &names)
 {
     char buf[1024];
@@ -262,24 +308,33 @@ void serveControlMode(void *rep, Manager &mgr, const std::vector<std::string> &n
 
 } // namespace
 
+/// Parse arguments, load the scene, build the Manager, bind ZeroMQ, and run the GUI loop.
 int main(int argc, char **argv)
 {
     std::string scene_path = "scenes/demo.json";
     int robots_override = -1;
     int max_robots = 0;
+    bool gpu = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--robots" && i + 1 < argc) {
             robots_override = std::atoi(argv[++i]);
         } else if (a == "--max-robots" && i + 1 < argc) {
             max_robots = std::atoi(argv[++i]);
+        } else if (a == "--gpu") {
+            gpu = true;
         } else if (!a.empty() && a[0] != '-') {
             scene_path = a;
         } else {
-            fprintf(stderr, "usage: %s [scene.json] [--robots N] [--max-robots M]\n",
+            fprintf(stderr, "usage: %s [scene.json] [--robots N] [--max-robots M] [--gpu]\n",
                     argv[0]);
             return 1;
         }
+    }
+
+    if (gpu && !Manager::gpuSupported()) {
+        fprintf(stderr, "this build has no GPU support (see docs/gpu.md)\n");
+        return 1;
     }
 
     float dt = 0.04f;
@@ -293,7 +348,7 @@ int main(int argc, char **argv)
     const uint32_t nW = (uint32_t)worlds.size();
 
     // Slots: --max-robots, else every movable cell (never above the movable cells).
-    Manager mgr({ .dt = dt, .maxRobots = max_robots }, worlds);
+    Manager mgr({ .dt = dt, .maxRobots = max_robots, .gpu = gpu }, worlds);
     printf("%u world(s), room for %d robots per world (--max-robots to change)\n",
            nW, mgr.maxRobots());
     if (max_robots > mgr.maxRobots()) {

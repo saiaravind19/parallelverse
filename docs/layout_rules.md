@@ -5,8 +5,10 @@ These rules apply to every layout CSV used by `sim2d`.
 1. **File format:** plain CSV, one line per grid row, top row first. Each
    column is 1 m. Commas inside a field must be inside double quotes.
 2. **Drivable cell:** a field written as a 4-part tuple, for example
-   `"(-,v,>,-)"`. Each part is one of `-`, `^`, `v`, `<`, `>`. The sim
-   currently ignores the tuple values; they are kept for future rules.
+   `"(-,v,>,-)"`. Each part is one of `-`, `^`, `v`, `<`, `>`. The arrows
+   decide where robots are placed and how many fit (only cells with an arrow
+   are movable cells when a layout has any arrows), but the sim does not
+   stop a robot from driving against them (see design decision D14).
 3. **Empty cell:** a blank field. Empty cells are outside the layout and are
    walls. Because of this, the empty cells around the drivable area form the
    border.

@@ -1,7 +1,11 @@
-// Prints a loaded layout as ASCII: '#' = wall, '.' = drivable.
+/**
+ * @file map_check.cpp
+ * @brief `sim2d_map_check`: print a loaded layout as ASCII ('#' = wall, '.' = drivable).
+ */
 #include <cstdio>
 #include "map.hpp"
 
+/// Load the CSV given as the only argument and print it, top row first.
 int main(int argc, char **argv)
 {
     if (argc < 2) {

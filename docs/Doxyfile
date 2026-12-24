@@ -1,0 +1,73 @@
+# Doxygen configuration for multi_world_sim (parallelverse).
+#
+# Build:  cmake --build build --target api_docs      (from the repo root)
+#    or:  doxygen docs/Doxyfile                   (from the repo root)
+# Output: build/docs/html/index.html
+#
+# Only settings that differ from Doxygen's defaults are listed here.
+# Paths are relative to the directory doxygen is run from (the repo root).
+
+PROJECT_NAME           = "parallelverse"
+PROJECT_BRIEF          = "Multi-world 2D batch simulator for mobile-robot fleets (Madrona ECS)"
+OUTPUT_DIRECTORY       = build/docs
+STRIP_FROM_PATH        = .
+
+INPUT                  = README.md \
+                         docs/architecture.md \
+                         docs/design_decisions.md \
+                         docs/communication.md \
+                         docs/layout_rules.md \
+                         docs/make_scene_guide.md \
+                         src
+FILE_PATTERNS          = *.hpp *.cpp *.md
+RECURSIVE              = YES
+USE_MDFILE_AS_MAINPAGE = README.md
+MARKDOWN_SUPPORT       = YES
+
+# Show the systems in sim.cpp and the helpers in app.cpp's anonymous namespace.
+EXTRACT_ALL            = NO
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_ANON_NSPACES   = YES
+EXTRACT_LOCAL_CLASSES  = YES
+
+# Madrona's macros and headers are not part of this reference.
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+PREDEFINED             = SIM2D_MAX_WAYPOINTS=64 SIM2D_MAX_MAP_DIM=128
+SEARCH_INCLUDES        = NO
+
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+GENERATE_TREEVIEW      = YES
+FULL_SIDEBAR           = NO
+HTML_COLORSTYLE        = TOGGLE
+SEARCHENGINE           = YES
+
+# Mermaid diagrams in docs/*.md are drawn in the browser (needs internet
+# access to the CDN in MERMAID_JS_URL when the page is opened).
+MERMAID_RENDER_MODE    = CLIENT_SIDE
+
+# Graphviz diagrams (include graphs, call graphs, collaboration graphs).
+# Turned off automatically if `dot` is not installed.
+HAVE_DOT               = YES
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = NO
+WARN_LOGFILE           = build/docs/warnings.log

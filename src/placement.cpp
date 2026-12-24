@@ -1,3 +1,7 @@
+/**
+ * @file placement.cpp
+ * @brief countMovableCells() and placeRobots().
+ */
 #include "world_spec.hpp"
 
 #include <algorithm>
@@ -9,11 +13,14 @@ namespace sim2d {
 
 namespace {
 
+/// A candidate start cell and the heading to start with.
 struct Cell {
-    int32_t x, y;
-    float theta;
+    int32_t x;    ///< cell column
+    int32_t y;    ///< cell row (0 = bottom)
+    float theta;  ///< start heading (rad)
 };
 
+/// Heading (rad) for a single-arrow bitmask: ^ = +pi/2, v = -pi/2, > = 0, < = pi.
 float dirTheta(uint8_t d)
 {
     const float pi = 3.14159265358979f;

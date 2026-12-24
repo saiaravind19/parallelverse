@@ -1,13 +1,48 @@
+/**
+ * @file mgr.cpp
+ * @brief Implementation of sim2d::Manager.
+ */
 #include "mgr.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <thread>
 
 #include "geometry.hpp"
+#ifdef SIM2D_GPU
+#include "gpu_backend.hpp"
+#endif
 
 using namespace madrona;
 
 namespace sim2d {
+
+#ifndef SIM2D_GPU
+/// Stand-in so that Manager's members are complete types in CPU-only builds.
+class GpuBackend {
+public:
+    void spawn(size_t, const SpawnCmd &) {}
+    void setControl(size_t, const ControlCmd &) {}
+    void setWaypoints(size_t, const std::vector<Vec2> &) {}
+    void setVelocities(const Vec2 *) {}
+    void step(uint32_t) {}
+    void stepOnGpu(uint32_t) {}
+    GpuArrays arrays() { return {}; }
+    void sync() {}
+    const RobotState *states() { return nullptr; }
+};
+#endif
+
+bool Manager::gpuSupported()
+{
+#ifdef SIM2D_GPU
+    return true;
+#else
+    return false;
+#endif
+}
 
 int32_t Manager::defaultCapacity(int32_t initial)
 {
@@ -41,13 +76,8 @@ Manager::Manager(const Config &cfg, const std::vector<WorldSpec> &worlds)
     slotPose_.assign(slots, Occupant { 0.f, 0.f, 0.f });
     slotStep_.assign(slots, 0);
 
-    HeapArray<Sim::WorldInit> inits(numWorlds_);
     for (uint32_t i = 0; i < numWorlds_; i++) {
         const WorldSpec &w = specs_[i];
-        inits[i].map = w.map;
-        inits[i].spawns = w.spawns.data();
-        inits[i].numSpawns = (int32_t)w.spawns.size();
-
         count_[i] = (int32_t)w.spawns.size();
         for (size_t r = 0; r < w.spawns.size(); r++) {
             const Sim::RobotSpawn &s = w.spawns[r];
@@ -55,32 +85,85 @@ Manager::Manager(const Config &cfg, const std::vector<WorldSpec> &worlds)
         }
     }
 
-    Sim::Config sim_cfg { cfg.dt, maxRobots_ };
+    if (cfg.gpu) {
+#ifdef SIM2D_GPU
+        gpu_.reset(new GpuBackend(cfg.dt, maxRobots_, specs_));
+        return;
+#else
+        fprintf(stderr, "This build has no GPU support (see docs/gpu.md)\n");
+        exit(1);
+#endif
+    }
+
+    HeapArray<Sim::WorldInit> inits(numWorlds_);
+    for (uint32_t i = 0; i < numWorlds_; i++) {
+        inits[i].map = specs_[i].map;
+        inits[i].spawns = specs_[i].spawns.data();
+        inits[i].numSpawns = (int32_t)specs_[i].spawns.size();
+    }
+    // The sim reads and writes these arrays directly (no copy per step).
+    waypointCmds_.resize(slots);
+    spawnCmds_.resize(slots);
+    controlCmds_.resize(slots);
+    states_.resize(slots);
+    commandCount_.assign(numWorlds_, 0);
+    cmdBuf_ = waypointCmds_.data();
+    spawnBuf_ = spawnCmds_.data();
+    ctrlBuf_ = controlCmds_.data();
+    stateBuf_ = states_.data();
+    Sim::Config sim_cfg { cfg.dt, maxRobots_,
+        { cmdBuf_, spawnBuf_, ctrlBuf_, states_.data(),
+          commandCount_.data() } };
+
+    // Madrona builds the worlds; the pool steps them (see step_pool.hpp).
     exec_.reset(new TaskGraphT(
         ThreadPoolExecutor::Config {
             .numWorlds = numWorlds_,
             .numExportedBuffers = (uint32_t)ExportID::NumExports,
+            .numWorkers = 1,
         },
         sim_cfg,
         inits.data(),
-        (uint32_t)TaskGraphID::NumTaskGraphs));
+        (uint32_t)TaskGraphID::Step + 1));
 
-    cmdBuf_ = (WaypointCmd *)exec_->getExported(
-        (uint32_t)ExportID::WaypointCmd);
-    spawnBuf_ = (SpawnCmd *)exec_->getExported(
-        (uint32_t)ExportID::SpawnCmd);
-    ctrlBuf_ = (ControlCmd *)exec_->getExported(
-        (uint32_t)ExportID::ControlCmd);
-    stateBuf_ = (const RobotState *)exec_->getExported(
-        (uint32_t)ExportID::RobotState);
+    uint32_t cores = std::max(1u, std::thread::hardware_concurrency());
+    pool_.reset(new StepPool((int32_t)std::min(cores, numWorlds_)));
 }
 
 Manager::~Manager() = default;
 
-void Manager::step()
+void Manager::step(uint32_t n)
 {
-    exec_->run();
-    steps_++;
+    if (gpu_) {
+        gpu_->step(n);
+    } else {
+        struct Job { TaskGraphT *exec; uint32_t steps; } job { exec_.get(), n };
+        pool_->run((int32_t)numWorlds_, [](void *data, int32_t world) {
+            Job &j = *(Job *)data;
+            Sim::step(j.exec->getWorldContext(world), j.steps);
+        }, &job);
+    }
+    steps_ += n;
+}
+
+GpuArrays Manager::gpuArrays()
+{
+    return gpu_ ? gpu_->arrays() : GpuArrays {};
+}
+
+void Manager::stepOnGpu(uint32_t n)
+{
+    if (!gpu_) {
+        fprintf(stderr, "stepOnGpu() needs Config::gpu\n");
+        exit(1);
+    }
+    gpu_->stepOnGpu(n);
+    steps_ += n;
+}
+
+void Manager::sync()
+{
+    if (gpu_) gpu_->sync();
 }
 
 bool Manager::setWaypoints(uint32_t world, uint32_t robot,
@@ -102,6 +185,10 @@ bool Manager::setWaypoints(uint32_t world, uint32_t robot,
         return false;
     }
     int32_t seq = ++cmdSeq_[slot];
+    if (gpu_) {
+        gpu_->setWaypoints(slot, pts);
+        return true;
+    }
 
     WaypointCmd &cmd = cmdBuf_[slot];
     cmd.count = (int32_t)pts.size();
@@ -109,6 +196,7 @@ bool Manager::setWaypoints(uint32_t world, uint32_t robot,
         cmd.pts[i] = pts[i];
     }
     cmd.seq = seq;
+    commandCount_[world]++;
     return true;
 }
 
@@ -131,12 +219,39 @@ bool Manager::setVelocity(uint32_t world, uint32_t robot, float linear,
         err = "robot is in waypoint mode; switch it to velocity mode first";
         return false;
     }
-    ControlCmd &cmd = ctrlBuf_[slot];
-    cmd.mode = kModeVelocity;
-    cmd.linear = linear;
-    cmd.angular = angular;
-    cmd.seq = ++ctrlSeq_[slot];
+    sendControl(slot, ControlCmd { 0, kModeVelocity, linear, angular });
     return true;
+}
+
+void Manager::sendControl(size_t slot, ControlCmd cmd)
+{
+    cmd.seq = ++ctrlSeq_[slot];
+    if (gpu_) {
+        gpu_->setControl(slot, cmd);
+    } else {
+        ctrlBuf_[slot] = cmd;
+        commandCount_[slot / maxRobots_]++;
+    }
+}
+
+void Manager::setVelocities(const std::vector<Vec2> &linAng)
+{
+    if (linAng.size() != (size_t)numWorlds_ * maxRobots_) {
+        fprintf(stderr, "setVelocities: expected one entry per robot slot\n");
+        exit(1);
+    }
+    if (gpu_) {
+        gpu_->setVelocities(linAng.data());
+        return;
+    }
+    for (uint32_t w = 0; w < numWorlds_; w++) {
+        for (int32_t r = 0; r < count_[w]; r++) {
+            size_t slot = (size_t)w * maxRobots_ + r;
+            if (mode_[slot] != kModeVelocity) continue;
+            sendControl(slot, ControlCmd { 0, kModeVelocity, linAng[slot].x,
+                                           linAng[slot].y });
+        }
+    }
 }
 
 int32_t Manager::controlMode(uint32_t world, uint32_t robot) const
@@ -160,11 +275,7 @@ bool Manager::setControlMode(uint32_t world, uint32_t robot, int32_t mode,
     if (mode_[slot] == mode) return true;  // already there
 
     mode_[slot] = mode;
-    ControlCmd &cmd = ctrlBuf_[slot];
-    cmd.mode = mode;
-    cmd.linear = 0.f;
-    cmd.angular = 0.f;
-    cmd.seq = ++ctrlSeq_[slot];
+    sendControl(slot, ControlCmd { 0, mode, 0.f, 0.f });
     return true;
 }
 
@@ -173,7 +284,7 @@ Occupant Manager::currentPose(uint32_t world, uint32_t r) const
     size_t slot = (size_t)world * maxRobots_ + r;
     // Robots that have stepped since they were added are read from the sim.
     if (steps_ > slotStep_[slot]) {
-        const RobotState &s = stateBuf_[slot];
+        const RobotState &s = robotStates()[slot];
         return Occupant { s.x, s.y, slotPose_[slot].r };
     }
     return slotPose_[slot];
@@ -229,15 +340,14 @@ int32_t Manager::addRobot(uint32_t world, const Sim::RobotSpawn &s,
     slotStep_[slot] = steps_;
     mode_[slot] = kModeWaypoint;
 
-    SpawnCmd &cmd = spawnBuf_[slot];
-    cmd.x = s.x;
-    cmd.y = s.y;
-    cmd.theta = s.theta;
-    cmd.radius = s.radius;
-    cmd.vMax = s.vMax;
-    cmd.aMax = s.aMax;
-    cmd.omegaMax = s.omegaMax;
-    cmd.seq = ++spawnSeq_[slot];
+    SpawnCmd cmd { ++spawnSeq_[slot], s.x, s.y, s.theta, s.radius,
+                   s.vMax, s.aMax, s.omegaMax };
+    if (gpu_) {
+        gpu_->spawn(slot, cmd);
+    } else {
+        spawnBuf_[slot] = cmd;
+        commandCount_[world]++;
+    }
     return id;
 }
 
@@ -255,12 +365,12 @@ std::vector<Sim::RobotSpawn> Manager::autoPlace(uint32_t world, int count,
 
 const RobotState *Manager::robotStates() const
 {
-    return stateBuf_;
+    return gpu_ ? gpu_->states() : stateBuf_;
 }
 
 RobotState Manager::robotState(uint32_t world, uint32_t robot) const
 {
-    return stateBuf_[(size_t)world * maxRobots_ + robot];
+    return robotStates()[(size_t)world * maxRobots_ + robot];
 }
 
 float Manager::robotRadius(uint32_t world, uint32_t robot) const
