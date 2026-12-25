@@ -120,7 +120,12 @@ cd build                                              # Jetson: cd build-jetson
 ./parallelverse ../scenes/sample.json                 # robots as listed in the scene
 ./parallelverse ../scenes/sample.json --robots 300    # 300 robots per world
 ./parallelverse ../scenes/sample.json --gpu           # simulate on the NVIDIA GPU
+./parallelverse ../scenes/sorting_floors.json         # four sorting floors, 600 robots each
 ```
+
+The sorting floors (`maps/sorting_floor_*.csv`) are a raised platform, a
+ground-level H with walkways for people, a wider H and a comb. Robots stand still
+until you send them commands, see [below](#drive-the-robots).
 
 ### Drive the robots
 
