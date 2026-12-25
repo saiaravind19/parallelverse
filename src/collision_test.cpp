@@ -1,7 +1,13 @@
-// Collision tests run through the Madrona ECS manager. Each scenario is its
-// own world, so all three run in one batch.
+/**
+ * @file collision_test.cpp
+ * @brief `sim2d_collision_test`: collision scenarios run through Manager.
+ *
+ * Each scenario is its own world, so all of them run in one batch.
+ * Pass `--gpu` to run the same checks on the GPU backend.
+ */
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "map.hpp"
@@ -9,6 +15,7 @@
 
 using namespace sim2d;
 
+/// A 10 x 10 map with a wall border, and optionally a wall column at x = 5.
 static WorldSpec makeWorld(bool wallColumn)
 {
     WorldSpec w {};
@@ -26,6 +33,7 @@ static WorldSpec makeWorld(bool wallColumn)
     return w;
 }
 
+/// An active robot at (x, y, theta) with radius 0.3 and the default limits.
 static Sim::RobotSpawn spawn(float x, float y, float theta)
 {
     Sim::RobotSpawn s {};
@@ -38,16 +46,23 @@ static Sim::RobotSpawn spawn(float x, float y, float theta)
     return s;
 }
 
-static int failures = 0;
+static int failures = 0; ///< number of failed checks
 
+/// Print PASS or FAIL for one check, and count failures.
 static void check(bool ok, const char *what)
 {
     printf("  [%s] %s\n", ok ? "PASS" : "FAIL", what);
     if (!ok) failures++;
 }
 
-int main()
+/// Build one world per scenario, step them together, and check the results. Returns 1 on any failure.
+int main(int argc, char **argv)
 {
+    bool gpu = argc > 1 && strcmp(argv[1], "--gpu") == 0;
+    if (gpu && !Manager::gpuSupported()) {
+        printf("this build has no GPU support\n");
+        return 1;
+    }
     std::vector<WorldSpec> worlds;
 
     // World 0: robot drives into a wall column and must stop before it.
@@ -118,7 +133,7 @@ int main()
         worlds.push_back(w);
     }
 
-    Manager mgr({ .dt = 0.04f, .maxRobots = 4 }, worlds);
+    Manager mgr({ .dt = 0.04f, .maxRobots = 4, .gpu = gpu }, worlds);
     mgr.setWaypoints(3, 0, {{5.5f, 22.5f}});
 
     mgr.setWaypoints(0, 0, {{8.5f, 4.5f}});

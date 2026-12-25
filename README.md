@@ -1,7 +1,8 @@
 # Parallelverse
 
 A 2D batch simulator for mobile-robot fleets: many independent worlds, each with
-up to hundreds of differential-drive robots, stepped together in one process.
+up to thousands of differential-drive robots, stepped together in one process.
+It runs on the CPU, or on an NVIDIA GPU with `--gpu`.
 
 ## Demo
 
@@ -15,22 +16,47 @@ Parallelverse is built on the [Madrona](https://github.com/shacklettbp/madrona)
 engine, which runs thousands of environments in one batch using an
 Entity Component System (ECS).
 
-- **Worlds** — each CSV layout becomes one Madrona world. All worlds are stepped
-  together by Madrona's executor (CPU thread pool today).
+- **Worlds** — each CSV layout becomes one Madrona world. On the CPU, the worlds
+  are spread over all cores.
 - **Entities and components** — every robot is a `Robot` entity built from
-  components such as `RobotPose`, `RobotMotion`, `Path` and `WaypointCmd`.
-- **Systems in a task graph** — each step runs a fixed graph of systems:
-  spawn → control mode → waypoint commands → drive (trapezoidal profile) →
-  collision detect → collision resolve → status.
-- **Exported buffers** — component columns are exported as flat arrays, so the
-  manager reads robot state and writes commands for every world at once, and
-  the ZeroMQ bridge publishes and accepts them as protobuf messages.
+  components such as `RobotPose`, `RobotMotion` and `Path`.
+- **One step** — spawn → control mode → waypoint commands → drive (trapezoidal
+  profile) → collision detect → collision resolve → status.
+- **Shared arrays** — commands and robot states are flat arrays, so the manager
+  handles every world at once, and the ZeroMQ bridge publishes and accepts them
+  as protobuf messages.
+
+The GPU version does not use Madrona. It runs the same step in CUDA kernels
+written for this simulator ([docs/gpu.md](docs/gpu.md)).
 
 ## How to use
 
-### Install
+### Download
 
-Ubuntu / Debian:
+Ready-made programs are on the
+[releases page](https://github.com/saiaravind19/parallelverse/releases).
+Each download has a `README.txt` with the libraries it needs.
+
+### Build
+
+| System | CPU | `--gpu` | How to build |
+|---|---|---|---|
+| Linux x86_64 | yes | NVIDIA RTX | [below](#linux-x86_64) |
+| Linux ARM: NVIDIA Jetson | yes | yes | [below](#nvidia-jetson) |
+| macOS | yes | no | [below](#macos) |
+
+First get the code:
+
+```bash
+git clone --recursive https://github.com/saiaravind19/parallelverse.git
+cd parallelverse
+```
+
+If you cloned without `--recursive`, run `git submodule update --init --recursive`.
+
+#### Linux x86_64
+
+Ubuntu 24.04. The CPU must support AVX2.
 
 ```bash
 sudo apt install git cmake python3 libglfw3-dev libgl1-mesa-dev \
@@ -38,33 +64,72 @@ sudo apt install git cmake python3 libglfw3-dev libgl1-mesa-dev \
     libzmq3-dev nlohmann-json3-dev
 ```
 
-macOS:
+For `--gpu`, also install the NVIDIA driver, CUDA and a C++ compiler that CUDA
+accepts. Leave this out for a CPU-only build:
+
+```bash
+sudo ubuntu-drivers install        # restart afterwards
+sudo apt install nvidia-cuda-toolkit g++ g++-12
+```
+
+```bash
+cmake -S . -B build
+cmake --build build -j
+```
+
+`cmake` prints `GPU support: on` if it found CUDA. Add `-DSIM2D_GPU=ON` to make
+it stop with the reason if it did not.
+
+#### macOS
 
 ```bash
 brew install cmake glfw zeromq nlohmann-json
+cmake -S . -B build
+cmake --build build -j
 ```
 
-Madrona downloads its own clang toolchain on the first `cmake` run (needs
-internet). Install [uv](https://docs.astral.sh/uv/) for the Python tools.
+On Linux x86_64 and macOS, the first `cmake` run downloads Madrona's own clang
+compiler, so it needs internet access.
 
-### Build
+#### NVIDIA Jetson
+
+Tested on an AGX Xavier with Ubuntu 24.04 and CUDA 12.2. Install CUDA as
+described in [jetson/README.md](jetson/README.md), then:
 
 ```bash
-git clone --recursive https://github.com/saiaravind19/parallelverse.git
-cd parallelverse
-cmake -S . -B build
-cmake --build build -j --target parallelverse
+sudo apt install git clang cmake patch nlohmann-json3-dev \
+    libglfw3-dev libgl1-mesa-dev libzmq3-dev
+jetson/build.sh                    # the programs go into build-jetson/
 ```
+
+### Test
+
+```bash
+cd build                           # Jetson: cd build-jetson
+./sim2d_collision_test
+./sim2d_backend_test               # compares with a simple reference simulator
+./sim2d_bench 64 300 200           # speed: worlds, robots per world, steps
+```
+
+Add `--gpu` to any of them to test the GPU version.
 
 ### Run
 
 ```bash
-cd build
+cd build                                              # Jetson: cd build-jetson
 ./parallelverse ../scenes/sample.json                 # robots as listed in the scene
 ./parallelverse ../scenes/sample.json --robots 300    # 300 robots per world
+./parallelverse ../scenes/sample.json --gpu           # simulate on the NVIDIA GPU
+./parallelverse ../scenes/sorting_floors.json         # four sorting floors, 600 robots each
 ```
 
+The sorting floors (`maps/sorting_floor_*.csv`) are a raised platform, a
+ground-level H with walkways for people, a wider H and a comb. Robots stand still
+until you send them commands, see [below](#drive-the-robots).
+
 ### Drive the robots
+
+The Python tools need [uv](https://docs.astral.sh/uv/).
 
 ```bash
 cd tools
@@ -75,7 +140,10 @@ uv run spawn_robots.py 0 --count 20                   # add robots while running
 
 More detail: [layout rules](docs/layout_rules.md),
 [scene guide](docs/make_scene_guide.md),
-[communication](docs/communication.md).
+[communication](docs/communication.md),
+[GPU version](docs/gpu.md),
+[architecture](docs/architecture.md),
+[design decisions](docs/design_decisions.md).
 
 ## Credits
 

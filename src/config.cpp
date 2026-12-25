@@ -1,3 +1,7 @@
+/**
+ * @file config.cpp
+ * @brief Implementation of loadScene().
+ */
 #include "config.hpp"
 #include "map.hpp"
 
@@ -8,9 +12,15 @@
 
 namespace sim2d {
 
-using json = nlohmann::json;
+using json = nlohmann::json; ///< JSON type used by the scene loader
 namespace fs = std::filesystem;
 
+/**
+ * @brief Read optional "radius", "vmax", "amax" and "omegamax" from a JSON object.
+ *
+ * Keys that are missing keep the value already in `d`.
+ * @return false (with a reason) if any value is not > 0
+ */
 static bool readDefaults(const json &j, RobotDefaults &d, std::string &err)
 {
     d.radius = j.value("radius", d.radius);

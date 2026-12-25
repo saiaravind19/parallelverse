@@ -1,3 +1,7 @@
+/**
+ * @file map.cpp
+ * @brief Implementation of bs2d::loadMapCSV().
+ */
 #include "map.hpp"
 
 #include <fstream>
@@ -7,7 +11,7 @@ namespace bs2d {
 
 namespace {
 
-// Split one CSV line. Commas inside double quotes do not split fields.
+/// Split one CSV line and trim each field. Commas inside double quotes do not split fields.
 std::vector<std::string> splitCSV(const std::string &line)
 {
     std::vector<std::string> out;
@@ -32,13 +36,22 @@ std::vector<std::string> splitCSV(const std::string &line)
     return out;
 }
 
-enum class Cell { Empty, Free, Wall, Invalid };
+/// What a CSV field means.
+enum class Cell {
+    Empty,   ///< blank: outside the layout, a wall
+    Free,    ///< drivable: a tuple or "0"
+    Wall,    ///< "1"
+    Invalid, ///< anything else (allowed only outside the grid)
+};
 
-// Layout rules (see docs/layout_rules.md):
-//   "(a,b,c,d)"  drivable cell (arrows are kept as direction rules in Map::dirs)
-//   "0"          drivable cell (legacy occupancy format)
-//   "1"          wall cell (legacy occupancy format)
-//   ""           empty: outside the layout, treated as wall
+/**
+ * @brief Classify one field (see docs/layout_rules.md).
+ *
+ * - `"(a,b,c,d)"`: drivable cell (arrows are kept as direction rules in Map::dirs)
+ * - `"0"`: drivable cell (legacy occupancy format)
+ * - `"1"`: wall cell (legacy occupancy format)
+ * - `""`: empty, outside the layout, treated as a wall
+ */
 Cell classify(const std::string &f)
 {
     if (f.empty()) return Cell::Empty;

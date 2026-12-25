@@ -1,9 +1,22 @@
+/**
+ * @file sim.cpp
+ * @brief The simulation step on the CPU.
+ *
+ * Madrona steps each world on one thread, so one system (stepWorldSystem)
+ * steps a whole world, with no locks. For each robot, in slot order, it runs:
+ * applySpawn -> applyControl -> applyCommand -> drive -> writeState ->
+ * findContacts. Robots in contact are then sent back (resolveContacts).
+ *
+ * @see docs/architecture.md, section "One simulation step"
+ */
 #include "sim.hpp"
 #include "profile.hpp"
 #include "geometry.hpp"
 
 #include <madrona/components.hpp>
+#include <math.h>  // plain fminf() etc.: the GPU compiler has no std::fmin
 #include <cmath>
+#include <cstring>
 
 namespace sim2d {
 
@@ -11,6 +24,7 @@ using namespace madrona;
 
 // ---------- helpers ----------
 
+/// Wrap an angle to (-pi, pi].
 static float wrapAngle(float a)
 {
     const float pi = 3.14159265358979f;
@@ -19,15 +33,70 @@ static float wrapAngle(float a)
     return a;
 }
 
-// ---------- systems ----------
+/// True if both floats have the same bits (unlike ==, this tells 0 from -0).
+static inline bool sameBits(float a, float b)
+{
+    uint32_t x, y;
+    memcpy(&x, &a, sizeof(x));
+    memcpy(&y, &b, sizeof(y));
+    return x == y;
+}
 
-// Put a robot into its slot when the host writes a new spawn command.
-inline void applySpawnSystem(Engine &,
-                             SpawnCmd &cmd,
-                             RobotPose &pose,
-                             RobotParams &params,
-                             RobotMotion &motion,
-                             Path &path)
+/// Set `t.cos` and `t.sin` for this heading, unless they are already there.
+static inline void updateHeading(Sim::Trig &t, float theta)
+{
+    if (sameBits(theta, t.theta)) return;
+    t.theta = theta;
+    t.cos = std::cos(theta);
+    t.sin = std::sin(theta);
+}
+
+/// atan2(dy, dx), taken from `t` if the last call had the same input.
+static inline float headingTo(Sim::Trig &t, float dx, float dy)
+{
+    if (!sameBits(dx, t.dx) || !sameBits(dy, t.dy)) {
+        t.dx = dx;
+        t.dy = dy;
+        t.angle = std::atan2(dy, dx);
+    }
+    return t.angle;
+}
+
+/**
+ * @brief First robot in each cell of the world being stepped (slot + 1; 0 = none).
+ *
+ * One grid per thread, shared by all the worlds that thread steps, so it
+ * stays in the CPU cache. It is all zeros between worlds: resolveContacts()
+ * clears only the cells that were used.
+ */
+static thread_local int32_t cellHead[limits::maxMapDim * limits::maxMapDim];
+
+/**
+ * @brief Cell column (or row) of a distance from the map's corner, limited to 0..n-1.
+ *
+ * Never decreases when `d` grows, also outside the map, so a range of
+ * distances always maps to a range of cells.
+ */
+static inline int32_t gridCell(float d, int32_t n)
+{
+    if (!(d > 0.f)) return 0;
+    return d < (float)n ? (int32_t)d : n - 1;
+}
+
+// ---------- parts of the step, one robot at a time ----------
+
+/**
+ * @brief Put a robot into its slot when the host writes a new SpawnCmd.
+ *
+ * When `cmd.seq` changes, it sets the
+ * pose and limits, marks the slot active, sets waypoint mode with zero speed,
+ * and clears the path and all flags.
+ */
+static inline void applySpawn(const SpawnCmd &cmd,
+                              RobotPose &pose,
+                              RobotParams &params,
+                              RobotMotion &motion,
+                              Path &path)
 {
     if (cmd.seq == motion.spawnSeq) return;
 
@@ -48,15 +117,18 @@ inline void applySpawnSystem(Engine &,
     path.next = 0;
 }
 
-// Apply a new control mode or velocity setpoint from the host. Switching mode
-// drops the waypoint path and stops the robot. Any new command clears the
-// stopped / collided flags.
-inline void applyControlSystem(Engine &,
-                               ControlCmd &cmd,
-                               Path &path,
-                               RobotMotion &motion)
+/**
+ * @brief Apply a new control mode or velocity setpoint from the host.
+ *
+ * Only for active slots, and only when `cmd.seq` changes. Switching mode
+ * drops the waypoint path and sets the speed to 0. Any new command clears
+ * the stopped / collided / hitRobot flags and stores the setpoint.
+ */
+static inline void applyControl(const ControlCmd &cmd,
+                                Path &path,
+                                RobotMotion &motion)
 {
-    if (!motion.active || cmd.seq == motion.ctrlSeq) return;
+    if (cmd.seq == motion.ctrlSeq) return;
 
     motion.ctrlSeq = cmd.seq;
     if (cmd.mode != motion.mode) {
@@ -72,14 +144,18 @@ inline void applyControlSystem(Engine &,
     motion.hitRobot = 0;
 }
 
-// Copy a new waypoint list into the robot's path when its sequence number
-// changes. A new command also clears the stopped / collided flags.
-inline void applyCommandSystem(Engine &,
-                               WaypointCmd &cmd,
-                               Path &path,
-                               RobotMotion &motion)
+/**
+ * @brief Copy a new waypoint list into the robot's Path when `cmd.seq` changes.
+ *
+ * Only for active slots. Restarts at the first waypoint and clears the
+ * stopped / collided / hitRobot flags. Manager only writes this command
+ * while the robot is in waypoint mode.
+ */
+static inline void applyCommand(const WaypointCmd &cmd,
+                                Path &path,
+                                RobotMotion &motion)
 {
-    if (!motion.active || cmd.seq == motion.cmdSeq) return;
+    if (cmd.seq == motion.cmdSeq) return;
 
     motion.cmdSeq = cmd.seq;
     motion.stopped = 0;
@@ -93,19 +169,32 @@ inline void applyCommandSystem(Engine &,
     }
 }
 
-// Trapezoidal speed profile plus differential-drive heading control.
-inline void driveSystem(Engine &ctx,
-                        RobotPose &pose,
-                        RobotParams &params,
-                        RobotMotion &motion,
-                        Path &path)
+/**
+ * @brief Move one active robot by one step.
+ *
+ * Saves the pose first (prevX/prevY) so a robot collision can undo the move.
+ *
+ * - **Velocity mode:** the speed ramps toward `clamp(cmdLin, ±vMax)` by at
+ *   most `aMax*dt`, and the heading turns by `clamp(cmdAng, ±omegaMax)*dt`.
+ * - **Waypoint mode:** the robot turns toward the current waypoint (at most
+ *   `omegaMax*dt`). It drives with bs2d::trapezoidSpeed() only while the
+ *   heading error is at most 0.5 rad. Within 0.05 m of the waypoint, it
+ *   moves on to the next one and its speed is set to 0.
+ *
+ * In both modes, if the new position would make the circle touch a wall
+ * (circleHitsWall()), the robot does not move and `stopped` is set. A
+ * stopped robot stays still until a new command arrives.
+ */
+static inline void drive(const MapGrid &map,
+                         float dt,
+                         RobotPose &pose,
+                         const RobotParams &params,
+                         RobotMotion &motion,
+                         Path &path,
+                         Sim::Trig &trig)
 {
-    if (!motion.active) return;
-
     motion.prevX = pose.x;
     motion.prevY = pose.y;
-
-    float dt = ctx.data().dt;
 
     if (motion.mode == kModeVelocity) {
         if (motion.stopped) {
@@ -113,16 +202,16 @@ inline void driveSystem(Engine &ctx,
             return;
         }
         // Ramp the speed toward the setpoint, then move.
-        float target = std::fmin(std::fmax(motion.cmdLin, -params.vMax), params.vMax);
+        float target = fminf(fmaxf(motion.cmdLin, -params.vMax), params.vMax);
         float dv = params.aMax * dt;
-        motion.v += std::fmin(std::fmax(target - motion.v, -dv), dv);
-        float w = std::fmin(std::fmax(motion.cmdAng, -params.omegaMax), params.omegaMax);
+        motion.v += fminf(fmaxf(target - motion.v, -dv), dv);
+        float w = fminf(fmaxf(motion.cmdAng, -params.omegaMax), params.omegaMax);
         pose.theta = wrapAngle(pose.theta + w * dt);
 
-        float vx = pose.x + std::cos(pose.theta) * motion.v * dt;
-        float vy = pose.y + std::sin(pose.theta) * motion.v * dt;
-        const MapGrid &vmap = ctx.singleton<MapGrid>();
-        if (circleHitsWall(vmap, vx, vy, params.radius)) {
+        updateHeading(trig, pose.theta);
+        float vx = pose.x + trig.cos * motion.v * dt;
+        float vy = pose.y + trig.sin * motion.v * dt;
+        if (circleHitsWall(map, vx, vy, params.radius)) {
             motion.stopped = 1;
             motion.v = 0.f;
             return;
@@ -149,22 +238,26 @@ inline void driveSystem(Engine &ctx,
     }
 
     // Turn toward the goal, limited by the turn-rate cap.
-    float desired = std::atan2(dy, dx);
+    float desired = headingTo(trig, dx, dy);
     float err = wrapAngle(desired - pose.theta);
     float maxTurn = params.omegaMax * dt;
-    float turn = std::fmin(std::fmax(err, -maxTurn), maxTurn);
+    float turn = fminf(fmaxf(err, -maxTurn), maxTurn);
     pose.theta = wrapAngle(pose.theta + turn);
 
     // Drive along the trapezoid, but only once roughly facing the goal.
     float speed = bs2d::trapezoidSpeed(dist, motion.v, params.vMax,
                                        params.aMax, dt);
-    if (std::fabs(err) > 0.5f) speed = 0.f;
+    if (fabsf(err) > 0.5f) speed = 0.f;
     motion.v = speed;
 
-    float nx = pose.x + std::cos(pose.theta) * speed * dt;
-    float ny = pose.y + std::sin(pose.theta) * speed * dt;
+    // A robot turning on the spot needs no sine and cosine.
+    float nx = pose.x, ny = pose.y;
+    if (speed != 0.f) {
+        updateHeading(trig, pose.theta);
+        nx = pose.x + trig.cos * speed * dt;
+        ny = pose.y + trig.sin * speed * dt;
+    }
 
-    const MapGrid &map = ctx.singleton<MapGrid>();
     if (circleHitsWall(map, nx, ny, params.radius)) {
         motion.stopped = 1;
         motion.v = 0.f;
@@ -175,66 +268,165 @@ inline void driveSystem(Engine &ctx,
     pose.y = ny;
 }
 
-// Flag this robot if its circle overlaps any other active robot's circle.
-// Only writes this robot's own flag, so it is race-free across robots.
-inline void detectCollisionSystem(Engine &ctx,
-                                  RobotPose &pose,
-                                  RobotParams &params,
-                                  RobotMotion &motion)
-{
-    motion.collided = 0;
-    if (!motion.active) return;
-
-    bool hit = false;
-    ctx.iterateQuery(ctx.data().robotQuery,
-        [&](RobotPose &op, RobotParams &oparams, RobotMotion &omotion) {
-            if (hit || &op == &pose || !omotion.active) return;
-            float dx = pose.x - op.x;
-            float dy = pose.y - op.y;
-            float rr = params.radius + oparams.radius;
-            if (dx * dx + dy * dy < rr * rr) hit = true;
-        });
-    motion.collided = hit ? 1 : 0;
-}
-
-// Undo this step's move for any robot in contact, and stop it. Both robots
-// in a pair are flagged by detection, so both revert.
-inline void resolveCollisionSystem(Engine &,
-                                   RobotPose &pose,
-                                   RobotMotion &motion)
-{
-    if (!motion.active || !motion.collided) return;
-
-    pose.x = motion.prevX;
-    pose.y = motion.prevY;
-    motion.stopped = 1;
-    motion.hitRobot = 1;
-    motion.v = 0.f;
-}
-
-// Publish state for the host to read after each step.
-inline void statusSystem(Engine &,
-                         RobotPose &pose,
-                         RobotMotion &motion,
-                         Path &path,
-                         RobotState &state)
+/// Copy one slot's state into the exported RobotState.
+static inline void writeState(const RobotPose &pose,
+                              const RobotMotion &motion,
+                              const Path &path,
+                              RobotState &state)
 {
     state.x = pose.x;
     state.y = pose.y;
     state.theta = pose.theta;
     state.v = motion.v;
-    state.next = path.next;
-    state.count = path.count;
-    state.stopped = motion.stopped;
-    state.collided = motion.collided;
-    state.hitRobot = motion.hitRobot;
-    state.active = motion.active;
-    state.mode = motion.mode;
+    state.next = (uint16_t)path.next;
+    state.count = (uint16_t)path.count;
+    state.stopped = (uint8_t)motion.stopped;
+    state.collided = (uint8_t)motion.collided;
+    state.hitRobot = (uint8_t)motion.hitRobot;
+    state.active = (uint8_t)motion.active;
+    state.mode = (uint8_t)motion.mode;
+    state.pad[0] = state.pad[1] = state.pad[2] = 0;
+}
+
+/**
+ * @brief Flag robot `i` and every earlier robot whose circle overlaps its circle.
+ *
+ * Every robot has already moved when it is put into the grid, so each pair is
+ * tested once, by the later robot, at the positions both have after this
+ * step's move. Two circles can only overlap within `radius + maxRadius`, so
+ * only the cells that close are searched. The small margin covers rounding.
+ */
+static inline void findContacts(const MapGrid &map, float maxRadius,
+                                const RobotPose &pose, float radius,
+                                Sim::GridRobot *robots, int32_t i)
+{
+    float gx = pose.x - map.originX;
+    float gy = pose.y - map.originY;
+    float reach = (radius + maxRadius) * 1.0001f + 1e-3f;
+    int32_t x0 = gridCell(gx - reach, map.width);
+    int32_t x1 = gridCell(gx + reach, map.width);
+    int32_t y0 = gridCell(gy - reach, map.height);
+    int32_t y1 = gridCell(gy + reach, map.height);
+
+    int32_t hit = 0;
+    for (int32_t cy = y0; cy <= y1; cy++) {
+        const int32_t *row = cellHead + cy * map.width;
+        for (int32_t cx = x0; cx <= x1; cx++) {
+            for (int32_t j = row[cx]; j != 0; j = robots[j - 1].next) {
+                Sim::GridRobot &o = robots[j - 1];
+                float dx = pose.x - o.x;
+                float dy = pose.y - o.y;
+                float rr = radius + o.radius;
+                if (dx * dx + dy * dy < rr * rr) {
+                    hit = 1;
+                    o.hit = 1;
+                }
+            }
+        }
+    }
+
+    int32_t cell = gridCell(gy, map.height) * map.width +
+                   gridCell(gx, map.width);
+    robots[i] = Sim::GridRobot {
+        pose.x, pose.y, radius, cellHead[cell], cell, hit };
+    cellHead[cell] = i + 1;
+}
+
+/**
+ * @brief Undo this step's move for every robot in contact, stop it, and empty the grid.
+ *
+ * findContacts() flags both robots of a pair, so both go back to prevX/prevY
+ * (the heading is kept) and get `stopped = hitRobot = 1`, `v = 0`.
+ */
+static inline void resolveContacts(const Sim::Columns &c,
+                                   const Sim::GridRobot *robots, int32_t n)
+{
+    for (int32_t i = 0; i < n; i++) {
+        if (robots[i].cell < 0) continue;  // inactive
+        cellHead[robots[i].cell] = 0;
+        if (!robots[i].hit) continue;
+
+        RobotMotion &motion = c.motion[i];
+        c.pose[i].x = motion.prevX;
+        c.pose[i].y = motion.prevY;
+        motion.collided = 1;
+        motion.stopped = 1;
+        motion.hitRobot = 1;
+        motion.v = 0.f;
+        writeState(c.pose[i], motion, c.path[i], c.state[i]);
+    }
+}
+
+// ---------- the system ----------
+
+/**
+ * @brief Step one world once.
+ *
+ * `newCommands` is false if the host cannot have sent any command since the
+ * last step; the command arrays are then not read at all.
+ *
+ * Slots from Sim::numUsed up have never held a robot. Manager fills slots in
+ * order, so they are skipped, and their RobotState stays all zeros.
+ */
+static void stepWorld(Sim &sim, const MapGrid &map, bool newCommands)
+{
+    const Sim::Columns &c = sim.columns;
+    Sim::GridRobot *robots = sim.gridRobots.data();
+
+    while (newCommands && sim.numUsed < sim.maxRobots &&
+           c.spawn[sim.numUsed].seq != c.motion[sim.numUsed].spawnSeq) {
+        sim.numUsed++;
+    }
+
+    const int32_t n = sim.numUsed;
+    for (int32_t i = 0; i < n; i++) {
+        RobotPose &pose = c.pose[i];
+        RobotParams &params = c.params[i];
+        RobotMotion &motion = c.motion[i];
+        Path &path = c.path[i];
+
+        if (newCommands) applySpawn(c.spawn[i], pose, params, motion, path);
+        motion.collided = 0;
+        if (!motion.active) {
+            robots[i].cell = -1;
+            writeState(pose, motion, path, c.state[i]);
+            continue;
+        }
+        if (newCommands) {
+            applyControl(c.control[i], path, motion);
+            applyCommand(c.waypoint[i], path, motion);
+        }
+        drive(map, sim.dt, pose, params, motion, path, sim.trig[i]);
+        writeState(pose, motion, path, c.state[i]);
+
+        sim.maxRadius = fmaxf(sim.maxRadius, params.radius);
+        findContacts(map, sim.maxRadius, pose, params.radius, robots, i);
+    }
+    resolveContacts(c, robots, n);
+}
+
+/// Madrona system: one step. Runs once per world, because there is one MapGrid per world.
+inline void stepWorldSystem(Engine &ctx, MapGrid &map)
+{
+    stepWorld(ctx.data(), map, true);
+}
+
+void Sim::step(Engine &ctx, uint32_t n)
+{
+    Sim &sim = ctx.data();
+    const MapGrid &map = ctx.singleton<MapGrid>();
+    bool newCommands = true;
+    if (sim.commandCount) {
+        newCommands = *sim.commandCount != sim.commandsSeen;
+        sim.commandsSeen = *sim.commandCount;
+    }
+    for (uint32_t i = 0; i < n; i++) stepWorld(sim, map, newCommands && i == 0);
 }
 
 // ---------- registration and task graph ----------
 
-void Sim::registerTypes(ECSRegistry &registry, const Config &)
+/// Registers the components and the singleton. Exports the command and state columns, unless the host has its own arrays.
+void Sim::registerTypes(ECSRegistry &registry, const Config &cfg)
 {
     base::registerTypes(registry);
 
@@ -251,6 +443,7 @@ void Sim::registerTypes(ECSRegistry &registry, const Config &)
 
     registry.registerArchetype<Robot>();
 
+    if (cfg.host.state) return;
     registry.exportColumn<Robot, WaypointCmd>(
         (uint32_t)ExportID::WaypointCmd);
     registry.exportColumn<Robot, RobotState>(
@@ -261,61 +454,35 @@ void Sim::registerTypes(ECSRegistry &registry, const Config &)
         (uint32_t)ExportID::ControlCmd);
 }
 
+/// Builds the Step graph: one system that steps the whole world.
 void Sim::setupTasks(TaskGraphManager &taskgraph_mgr, const Config &)
 {
     TaskGraphBuilder &builder = taskgraph_mgr.init(TaskGraphID::Step);
-
-    auto spawn = builder.addToGraph<ParallelForNode<Engine,
-        applySpawnSystem,
-            SpawnCmd, RobotPose, RobotParams, RobotMotion, Path
-        >>({});
-
-    auto control = builder.addToGraph<ParallelForNode<Engine,
-        applyControlSystem,
-            ControlCmd, Path, RobotMotion
-        >>({spawn});
-
-    auto apply = builder.addToGraph<ParallelForNode<Engine,
-        applyCommandSystem,
-            WaypointCmd, Path, RobotMotion
-        >>({control});
-
-    auto drive = builder.addToGraph<ParallelForNode<Engine,
-        driveSystem,
-            RobotPose, RobotParams, RobotMotion, Path
-        >>({apply});
-
-    auto detect = builder.addToGraph<ParallelForNode<Engine,
-        detectCollisionSystem,
-            RobotPose, RobotParams, RobotMotion
-        >>({drive});
-
-    auto resolve = builder.addToGraph<ParallelForNode<Engine,
-        resolveCollisionSystem,
-            RobotPose, RobotMotion
-        >>({detect});
-
-    builder.addToGraph<ParallelForNode<Engine,
-        statusSystem,
-            RobotPose, RobotMotion, Path, RobotState
-        >>({resolve});
+    builder.addToGraph<ParallelForNode<Engine, stepWorldSystem, MapGrid>>({});
 }
 
 // ---------- construction ----------
 
 Sim::Sim(Engine &ctx, const Config &cfg, const WorldInit &init)
-    : WorldBase(ctx)
+    : WorldBase(ctx),
+      dt(cfg.dt),
+      maxRobots(cfg.maxRobots),
+      numUsed(init.numSpawns),
+      gridRobots(cfg.maxRobots),
+      trig(cfg.maxRobots)
 {
-    dt = cfg.dt;
-    robotQuery = ctx.query<RobotPose, RobotParams, RobotMotion>();
 
     ctx.singleton<MapGrid>() = init.map;
 
     // Create a fixed number of slots per world so exported buffers have a
     // stable shape. Slots without a spawn start inactive and are filled at
     // run time through SpawnCmd.
+    Entity first = Entity::none();
     for (CountT i = 0; i < (CountT)cfg.maxRobots; i++) {
         Entity e = ctx.makeEntity<Robot>();
+        if (i == 0) first = e;
+
+        trig[i] = Trig {};
 
         RobotSpawn s {};
         if (i < (CountT)init.numSpawns) s = init.spawns[i];
@@ -332,10 +499,31 @@ Sim::Sim(Engine &ctx, const Config &cfg, const WorldInit &init)
         ctx.get<RobotMotion>(e) = motion;
 
         ctx.get<Path>(e) = Path {};
+        if (cfg.host.state) continue;  // the four columns below are not used
         ctx.get<WaypointCmd>(e) = WaypointCmd {};
         ctx.get<RobotState>(e) = RobotState {};
         ctx.get<SpawnCmd>(e) = SpawnCmd {};
         ctx.get<ControlCmd>(e) = ControlCmd {};
+    }
+
+    // Rows are stored in slot order. None are added or removed after this,
+    // so the columns never move.
+    if (cfg.maxRobots > 0) {
+        columns = Columns {
+            &ctx.get<RobotPose>(first), &ctx.get<RobotParams>(first),
+            &ctx.get<RobotMotion>(first), &ctx.get<Path>(first),
+            &ctx.get<RobotState>(first), &ctx.get<WaypointCmd>(first),
+            &ctx.get<SpawnCmd>(first), &ctx.get<ControlCmd>(first) };
+    }
+    if (cfg.host.state) {
+        size_t slot = (size_t)ctx.worldID().idx * cfg.maxRobots;
+        columns.state = cfg.host.state + slot;
+        columns.waypoint = cfg.host.waypoint + slot;
+        columns.spawn = cfg.host.spawn + slot;
+        columns.control = cfg.host.control + slot;
+        if (cfg.host.commandCount) {
+            commandCount = cfg.host.commandCount + ctx.worldID().idx;
+        }
     }
 }
 

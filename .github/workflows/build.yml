@@ -1,0 +1,59 @@
+# Builds and tests Parallelverse on x86 Linux and macOS, and keeps the packed
+# programs with the run. The Jetson build needs a real board; see jetson/README.md.
+name: build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux-x86_64, gpu: "ON" }
+          - { os: macos-15, name: macos-arm64, gpu: "OFF" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Install packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libglfw3-dev libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libzmq3-dev nlohmann-json3-dev \
+            nvidia-cuda-toolkit g++-12 xvfb
+      - name: Install packages (macOS)
+        if: runner.os == 'macOS'
+        run: brew install glfw zeromq nlohmann-json
+      - name: Build
+        run: |
+          cmake -S . -B build -DSIM2D_GPU=${{ matrix.gpu }}
+          cmake --build build -j 4
+      - name: Test (CPU)
+        run: |
+          cd build
+          ./sim2d_collision_test
+          ./sim2d_backend_test
+          ./sim2d_bench 64 300 100
+      - name: Start the app off-screen
+        if: runner.os == 'Linux'
+        run: |
+          code=0
+          timeout 15 xvfb-run -a build/parallelverse scenes/sample.json --robots 50 || code=$?
+          test $code -eq 124   # still running when the time was up
+      - name: Pack
+        run: tools/package.sh build parallelverse-${{ matrix.name }} tools/release_notes/${{ matrix.name }}.txt
+      - name: Test the packed programs
+        run: |
+          cd dist/parallelverse-${{ matrix.name }}/bin
+          ./sim2d_collision_test
+      - uses: actions/upload-artifact@v5
+        with:
+          name: parallelverse-${{ matrix.name }}
+          path: dist/*.tar.gz

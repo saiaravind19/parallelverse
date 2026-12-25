@@ -2,3 +2,5 @@
 /out
 /.vs
 /CMakeSettings.json
+/dist
+.DS_Store
