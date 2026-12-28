@@ -12,10 +12,15 @@ namespace sim2d {
 
 void MapView::zoomBy(float factor) { zoom_ = std::clamp(zoom_ * factor, kLeastZoom, kMostZoom); }
 
-void MapView::fit()
+void MapView::fit() { fitNext_ = true; }
+
+// The whole map, in the middle.
+void MapView::centre(const MapGrid &map)
 {
     zoom_ = 1.f;
-    panX_ = panY_ = 0.f;
+    panX_ = (size_.x - map.width * fitScale_) * 0.5f;
+    panY_ = -(size_.y - map.height * fitScale_) * 0.5f;
+    fitNext_ = false;
 }
 
 void MapView::show(float x, float y)
@@ -68,8 +73,11 @@ MapView::Cells MapView::visible(const MapGrid &map) const
 void MapView::draw(const MapContent &what)
 {
     corner_ = ImGui::GetCursorScreenPos();
+    const ImVec2 before = size_;
     size_ = ImGui::GetContentRegionAvail();
     fitScale_ = std::fmin(size_.x / what.map.width, size_.y / what.map.height) * 0.95f;
+    const bool resized = size_.x != before.x || size_.y != before.y;
+    if (fitNext_ || (resized && zoom_ == 1.f)) centre(what.map);
     readMouse();
     const Cells cells = visible(what.map);
     const ToScreen place = [this](float x, float y) { return toScreen(x, y); };
@@ -78,27 +86,17 @@ void MapView::draw(const MapContent &what)
     const ImVec2 end(corner_.x + size_.x, corner_.y + size_.y);
     dl->PushClipRect(corner_, end, true);
     dl->AddRectFilled(corner_, end, IM_COL32(25, 25, 30, 255));
-    drawWalls(dl, what.map, cells);
+    drawFloor(dl, what.plan, what.map.width, cells.x0, cells.y0, cells.x1, cells.y1,
+              what.watchView.heatShown(), place);
     what.watchView.drawHeat(dl, what.watch, what.map.cells, what.map.width,
                             cells.x0, cells.y0, cells.x1, cells.y1, place);
     drawGrid(dl, what.map, cells);
     for (uint32_t r = 0; r < (uint32_t)what.mgr.robotCount(what.world); r++) {
         drawPath(dl, what.paths[r]);
-        drawRobot(dl, what.mgr.robotState(what.world, r), what.mgr.robotRadius(what.world, r), r);
+        drawRobot(dl, what.mgr.robotState(what.world, r), what.mgr.robotRadius(what.world, r), r, what.parcels[r]);
     }
     what.watchView.drawMarks(dl, what.watch, what.robots, scale_, place);
     dl->PopClipRect();
-}
-
-void MapView::drawWalls(ImDrawList *dl, const MapGrid &map, const Cells &cells) const
-{
-    for (int32_t y = cells.y0; y <= cells.y1; y++) {
-        for (int32_t x = cells.x0; x <= cells.x1; x++) {
-            if (!map.cells[y * map.width + x]) continue;
-            dl->AddRectFilled(toScreen((float)x, (float)y + 1), toScreen((float)x + 1, (float)y),
-                              IM_COL32(90, 90, 100, 255));
-        }
-    }
 }
 
 // One line per cell edge, so every CSV cell is visible.
@@ -124,7 +122,7 @@ void MapView::drawPath(ImDrawList *dl, const std::vector<Vec2> &path) const
     }
 }
 
-void MapView::drawRobot(ImDrawList *dl, const RobotState &s, float radius, uint32_t id) const
+void MapView::drawRobot(ImDrawList *dl, const RobotState &s, float radius, uint32_t id, bool parcel) const
 {
     const ImVec2 c = toScreen(s.x, s.y);
     const float rad = std::fmax(radius * scale_, 1.5f);
@@ -136,6 +134,10 @@ void MapView::drawRobot(ImDrawList *dl, const RobotState &s, float radius, uint3
     if (s.stopped) colour = IM_COL32(240, 160, 40, 255);                        // wall stop
     if (s.hitRobot) colour = IM_COL32(255, 110, 230, 255);                      // robot contact: not red, that is the heat map
     dl->AddCircleFilled(c, rad, colour);
+    if (parcel) {
+        const float half = rad * 0.45f;
+        dl->AddRectFilled(ImVec2(c.x - half, c.y - half), ImVec2(c.x + half, c.y + half), kParcelColour);
+    }
     dl->AddLine(c, toScreen(s.x + std::cos(s.theta) * 0.3f, s.y + std::sin(s.theta) * 0.3f),
                 IM_COL32(255, 255, 255, 255), 2.f);
     if (rad < kLabelsFrom) return;

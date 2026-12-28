@@ -7,7 +7,7 @@ build=$1 name=$2 needs=${3:-}
 out=dist/$name
 rm -rf "$out"
 mkdir -p "$out/bin" "$out/licenses"
-for p in parallelverse sim2d_bench sim2d_collision_test sim2d_backend_test sim2d_floor_watch_test sim2d_map_check; do
+for p in parallelverse sim2d_bench sim2d_collision_test sim2d_backend_test sim2d_floor_plan_test sim2d_floor_watch_test sim2d_map_check; do
     cp "$build/$p" "$out/bin/"
 done
 cp -r scenes maps "$out/"

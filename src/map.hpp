@@ -31,6 +31,8 @@ struct Map {
      * 0 for cells without arrows.
      */
     std::vector<uint8_t> dirs;
+    /// Zone letter from the fifth part of a cell, laid out like `occupied`; 0 = none.
+    std::vector<char> zones;
 
     /**
      * @brief Is cell (cx, cy) a wall?

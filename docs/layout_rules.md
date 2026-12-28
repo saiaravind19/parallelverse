@@ -27,8 +27,8 @@ and `.` for drivable cells.
 ## Zones (optional)
 
 A tuple may have a fifth part, a letter that says what the cell is for, for
-example `"(-,v,>,-,D)"`. The simulator ignores it; it is there for the program
-that gives the robots their jobs. The `sorting_floor_*.csv` layouts use:
+example `"(-,v,>,-,D)"`. The simulation ignores it; it is there for the program
+that gives the robots their jobs, and the window colours the cells by it. The `sorting_floor_*.csv` layouts use:
 
 | Letter | Cell |
 |---|---|
@@ -37,4 +37,18 @@ that gives the robots their jobs. The `sorting_floor_*.csv` layouts use:
 | `W` | waiting area |
 | `D` | dumping: next to a bin |
 | `X` | crossing: robots should not stop here |
+| `1` to `9` | link between lanes for turning round |
 | `T` | driving lane |
+
+## Bins (optional)
+
+`NAME.bins.csv` beside a layout `NAME.csv` says what its walls are. It has the
+same grid, one entry per cell. Only the window uses it, for the colours.
+
+| Entry | Cell |
+|---|---|
+| `57` | a bin, for destination 57 |
+| `4/57/110` | a rack: bins above each other, the lowest first |
+| `S` | station that feeds the robots. On a drivable cell at the left or right edge: it stands just beside the floor |
+| `W` | walkway for people |
+| empty | a plain wall or a lane |

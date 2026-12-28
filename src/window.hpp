@@ -40,8 +40,6 @@ public:
     /// Full screen now.
     bool fullscreen() const { return fullscreen_; }
 
-    /// Put the window into the dock or task bar.
-    void minimise();
 
 private:
     static constexpr int kWidth = 1280;  ///< first window width (px)

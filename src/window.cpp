@@ -63,8 +63,6 @@ bool Window::closed() const { return glfwWindowShouldClose(window_); }
 
 double Window::seconds() const { return glfwGetTime(); }
 
-void Window::minimise() { glfwIconifyWindow(window_); }
-
 void Window::toggleFullscreen()
 {
     if (!fullscreen_) {

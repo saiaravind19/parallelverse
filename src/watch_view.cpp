@@ -37,7 +37,7 @@ void legend(const FloorWatch &watch)
             ImVec2(p.x + wide * (i + 1) / steps, p.y + high), heatColour((float)i / (steps - 1)));
     }
     ImGui::Dummy(ImVec2(wide, high));
-    ImGui::TextWrapped("A robot is in the cell 0 %% to %.0f %% of the time", 100.f * strongest(watch));
+    ImGui::Text("0 %% to %.0f %% of the time", 100.f * strongest(watch));
 }
 
 std::string names(const std::vector<int32_t> &circle)

@@ -9,6 +9,7 @@ message (sim2d_msgs.RobotGoal on /robot_goal) whenever a goal or a wait changes.
 Usage:
     uv run publish_goal.py 0 1 "8.5,3.5"                  # world 0, robot 1
     uv run publish_goal.py 0 1 "8.5,3.5" --waits-for 2    # robot 2 is in its way
+    uv run publish_goal.py 0 1 "8.5,3.5" --parcel         # it carries a parcel
     uv run publish_goal.py 0 1 ""                         # nothing to do
 """
 import argparse
@@ -27,6 +28,7 @@ def main():
     ap.add_argument("robot", type=int)
     ap.add_argument("goal", help='"x,y" in metres; "" = nothing to do')
     ap.add_argument("--waits-for", type=int, help="robot that has to drive on first")
+    ap.add_argument("--parcel", action="store_true", help="the robot carries a parcel")
     ap.add_argument("--host", default="localhost", help="machine running parallelverse")
     ap.add_argument("--port", type=int, default=5556)
     args = ap.parse_args()
@@ -35,6 +37,7 @@ def main():
     msg.header.frame_id = "map"
     msg.world_id = args.world
     msg.robot_id = args.robot
+    msg.has_parcel = args.parcel
     if args.goal.strip():
         try:
             msg.goal.x, msg.goal.y = (float(v) for v in args.goal.split(","))

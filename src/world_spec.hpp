@@ -8,6 +8,7 @@
 
 #include <vector>
 
+#include "floor_plan.hpp"
 #include "sim.hpp"
 
 namespace sim2d {
@@ -27,6 +28,7 @@ struct WorldSpec {
      * empty (no rules).
      */
     std::vector<uint8_t> dirs;
+    FloorPlan plan;                      ///< what the cells are for, for the window
     std::vector<Sim::RobotSpawn> spawns; ///< robots present at start
 };
 

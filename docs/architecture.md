@@ -73,7 +73,9 @@ flowchart LR
 | `src/app.cpp` | front end | `parallelverse`: `App` connects messages, simulation and window once per frame |
 | `src/bridge.hpp` / `src/bridge.cpp` | front end | `Bridge`: the ZeroMQ sockets and protobuf messages |
 | `src/window.hpp` / `src/window.cpp` | front end | `Window`: the GLFW window, full screen |
+| `src/floor_view.hpp` / `src/floor_view.cpp` | front end | Colours of bins, queues, feeders, and their legend |
 | `src/map_view.hpp` / `src/map_view.cpp` | front end | `MapView`: draws one world, zoom and pan |
+| `src/floor_plan.hpp` / `src/floor_plan.cpp` | host | `FloorPlan`: what each cell is for, from the zones of the layout and its bins file |
 | `src/floor_watch.hpp` / `src/floor_watch.cpp` | host | `FloorWatch`: heat map, held-up robots and deadlocks of one world. Knows neither the sim nor a planner |
 | `src/watch_view.hpp` / `src/watch_view.cpp` | front end | `WatchView`: shows them in the window |
 | `src/gpu_backend.hpp` / `src/gpu_backend.cpp` | host | The GPU version for `Manager`: collects commands, chooses how each world is stepped |
@@ -81,6 +83,7 @@ flowchart LR
 | `src/bench.cpp` | front end | `sim2d_bench`: headless speed test |
 | `src/collision_test.cpp` | test | Collision scenarios run through `Manager` |
 | `src/backend_test.cpp` | test | Compares the CPU or GPU version with a simple reference simulator |
+| `src/floor_plan_test.cpp` | test | `FloorPlan` with a small layout written by the test |
 | `src/floor_watch_test.cpp` | test | `FloorWatch` with robots placed by hand |
 | `src/map_check.cpp` | tool | `sim2d_map_check`: prints a layout as ASCII |
 
@@ -295,7 +298,7 @@ rejects the command and the sim prints why.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as Client / "Add robots" button
+    participant C as Client
     participant App as App::addRobots()
     participant M as Manager
     participant P as placeRobots()

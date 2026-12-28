@@ -8,6 +8,7 @@
 
 #include <imgui.h>
 
+#include "floor_view.hpp"
 #include "mgr.hpp"
 #include "watch_view.hpp"
 
@@ -18,7 +19,9 @@ struct MapContent {
     const Manager &mgr;                           ///< robot states
     uint32_t world;                               ///< world id
     const MapGrid &map;                           ///< walls
+    const FloorPlan &plan;                        ///< what the cells are for
     const std::vector<std::vector<Vec2>> &paths;  ///< waypoints per robot
+    const std::vector<uint8_t> &parcels;          ///< per robot: 1 = it carries one
     const FloorWatch &watch;                      ///< heat, held-up robots, deadlocks
     const std::vector<WatchedRobot> &robots;      ///< robots as `watch` last saw them
     const WatchView &watchView;                   ///< what of it is shown
@@ -53,17 +56,18 @@ private:
     struct Cells { int32_t x0, y0, x1, y1; };
 
     void readMouse();
+    void centre(const MapGrid &map);
     ImVec2 toScreen(float x, float y) const;
     float cellX(float sx) const { return (sx - (corner_.x + panX_)) / scale_; }
     float cellY(float sy) const { return ((corner_.y + size_.y + panY_) - sy) / scale_; }
     Cells visible(const MapGrid &map) const;
-    void drawWalls(ImDrawList *dl, const MapGrid &map, const Cells &cells) const;
     void drawGrid(ImDrawList *dl, const MapGrid &map, const Cells &cells) const;
     void drawPath(ImDrawList *dl, const std::vector<Vec2> &path) const;
-    void drawRobot(ImDrawList *dl, const RobotState &state, float radius, uint32_t id) const;
+    void drawRobot(ImDrawList *dl, const RobotState &state, float radius, uint32_t id, bool parcel) const;
 
     float zoom_ = 1.f;                 ///< 1 = the whole map fits
     float panX_ = 0.f, panY_ = 0.f;    ///< px
+    bool fitNext_ = true;              ///< fit() was called, or nothing drawn yet
     bool showNext_ = false;            ///< show() was called
     float showX_ = 0.f, showY_ = 0.f;  ///< m
     ImVec2 corner_, size_;             ///< top left corner and size of the map area in this frame (px)

@@ -108,11 +108,12 @@ jetson/build.sh                    # the programs go into build-jetson/
 cd build                           # Jetson: cd build-jetson
 ./sim2d_collision_test
 ./sim2d_backend_test               # compares with a simple reference simulator
+./sim2d_floor_plan_test            # zones and bins of a layout
 ./sim2d_floor_watch_test           # heat map and deadlock detection
 ./sim2d_bench 64 300 200           # speed: worlds, robots per world, steps
 ```
 
-Add `--gpu` to any of them except `sim2d_floor_watch_test` to test the GPU version.
+Add `--gpu` to any of them except the two `sim2d_floor_` tests to test the GPU version.
 
 ### Run
 
@@ -138,6 +139,19 @@ uv run make_scene.py                                  # build a scene from layou
 uv run publish_waypoints.py 0 0 "2.5,9.5 5.5,9.5"     # world 0, robot 0
 uv run spawn_robots.py 0 --count 20                   # add robots while running
 ```
+
+### Colours of the floor
+
+The window colours feeders, queues, waiting areas and dropping cells by the zone
+letters in the layout, and bins, racks and walkways by the file `NAME.bins.csv`
+beside it ([format](docs/layout_rules.md#bins-optional)). The controls show what
+each colour means. A small square on a robot is a parcel. While the heat map is
+on, the lanes show only the heat.
+
+Robots are blue while they drive, cyan when their path is done, orange when a
+wall stopped them and pink when they touched another robot. How many there are
+at the start comes from the scene file; **Add robots** brings more while it runs.
+If a planner is connected, it chooses where they start. F11 switches full screen on and off.
 
 ### Heat map and deadlocks
 

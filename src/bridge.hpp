@@ -31,6 +31,8 @@ struct Command {
     float vmax = 0;          ///< Spawn top speed (m/s); 0 = default
     float amax = 0;          ///< Spawn acceleration limit (m/s^2); 0 = default
     float omegamax = 0;      ///< Spawn turn-rate limit (rad/s); 0 = default
+    bool speeds = false;     ///< Spawn: the robot starts in velocity mode
+    bool parcel = false;     ///< Goal: the robot carries a parcel
     int32_t waitsFor = -1;   ///< Goal: robot that has to drive on first; -1 = none
 };
 
@@ -68,10 +70,11 @@ public:
      * @param mgr    manager to read robot states from
      * @param world  world id
      * @param robots number of robots in that world
+     * @param wanted so many more were asked for in the window
      * @param step   step counter (header.seq); also gives stamp_ms = step * dt * 1000
      * @param dt     seconds per step
      */
-    void publish(const Manager &mgr, uint32_t world, uint32_t robots, uint64_t step, float dt);
+    void publish(const Manager &mgr, uint32_t world, uint32_t robots, uint32_t wanted, uint64_t step, float dt);
 
     /**
      * @brief Answer one ControlModeRequest, if one is waiting.

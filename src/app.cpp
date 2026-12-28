@@ -13,7 +13,8 @@
  * - Bridge (bridge.hpp): messages from and to planners
  * - Manager (mgr.hpp): the simulation
  * - FloorWatch (floor_watch.hpp): heat map, held-up robots, deadlocks
- * - Window, MapView, WatchView: what is on the screen
+ * - FloorPlan (floor_plan.hpp): what the cells are for: bins, queues, feeders
+ * - Window, MapView, WatchView, floor_view.hpp: what is on the screen
  * - App (here): connects them, once per frame
  *
  * Everything runs on one thread. Each frame: answer one control-mode
@@ -72,9 +73,13 @@ struct RobotTask {
 struct WorldDesk {
     std::string name;                       ///< title of the tab
     const MapGrid *map;                     ///< walls
+    const FloorPlan *plan;                  ///< what the cells are for
     std::vector<std::vector<Vec2>> paths;   ///< waypoints per robot, for drawing
     std::vector<RobotTask> tasks;           ///< per robot
+    std::vector<uint8_t> parcels;           ///< per robot: 1 = it carries one, as told by a planner
     std::vector<WatchedRobot> robots;       ///< as `watch` last saw them
+    bool planned = false;                   ///< a planner told goals here, so it chooses where new robots start
+    int wanted = 0;                         ///< robots asked for in the window that the planner has not placed yet
     FloorWatch watch;                       ///< heat map and deadlocks
     MapView view;                           ///< zoom and pan
 };
@@ -124,7 +129,8 @@ private:
     void carryOut(const Command &cmd);
     void setGoal(const Command &cmd);
     void spawn(const Command &cmd);
-    void addRobots(uint32_t world, const std::vector<Sim::RobotSpawn> &list, int wanted);
+    int addRobots(uint32_t world, const std::vector<Sim::RobotSpawn> &list, int wanted);
+    void askForRobots(uint32_t world, int count);
     std::string whyNotMore(uint32_t world) const;
     void reject(const char *what, uint32_t robot, const std::string &why);
     void stepWorlds();
@@ -132,6 +138,7 @@ private:
     double simTime() const { return (double)step_ * dt_; }  ///< s
     void drawControls();
     void drawMap();
+    int room(uint32_t world) const { return std::min(mgr_.maxRobots(), mgr_.movableCells(world)); }
 
     Manager &mgr_;
     const std::vector<std::string> &names_;
@@ -149,7 +156,6 @@ private:
     uint64_t rejected_ = 0;          ///< commands rejected so far
     uint32_t shown_ = 0;             ///< world whose tab is open
     int addCount_ = 10;              ///< field beside "Add robots"
-    std::string status_ = "Ready";   ///< last line of the controls
 };
 
 App::App(Manager &mgr, const std::vector<WorldSpec> &worlds, const std::vector<std::string> &names, float dt)
@@ -158,8 +164,8 @@ App::App(Manager &mgr, const std::vector<WorldSpec> &worlds, const std::vector<s
     const size_t slots = (size_t)mgr.maxRobots();
     for (size_t w = 0; w < worlds.size(); w++) {
         const MapGrid &map = worlds[w].map;
-        desks_.push_back({ names[w], &map, std::vector<std::vector<Vec2>>(slots), std::vector<RobotTask>(slots),
-                           {}, FloorWatch(map.width, map.height), {} });
+        desks_.push_back({ names[w], &map, &worlds[w].plan, std::vector<std::vector<Vec2>>(slots),
+                           std::vector<RobotTask>(slots), std::vector<uint8_t>(slots), {}, false, 0, FloorWatch(map.width, map.height), {} });
     }
 }
 
@@ -233,10 +239,12 @@ void App::setGoal(const Command &cmd)
     if ((int64_t)cmd.robot >= mgr_.robotCount(cmd.world)) return;
     RobotTask &task = desks_[cmd.world].tasks[cmd.robot];
     task.told = true;
+    desks_[cmd.world].planned = true;
     task.hasGoal = cmd.hasPose;
     task.goalX = cmd.x;
     task.goalY = cmd.y;
     task.waitsFor = cmd.waitsFor;
+    desks_[cmd.world].parcels[cmd.robot] = cmd.parcel;
 }
 
 void App::spawn(const Command &cmd)
@@ -255,11 +263,25 @@ void App::spawn(const Command &cmd)
     one.aMax = cmd.amax > 0 ? cmd.amax : d.aMax;
     one.omegaMax = cmd.omegamax > 0 ? cmd.omegamax : d.omegaMax;
     one.active = 1;
-    addRobots(cmd.world, { one }, 1);
+    if (addRobots(cmd.world, { one }, 1) == 0) return;
+    int &wanted = desks_[cmd.world].wanted;
+    if (wanted > 0) wanted--;
+    std::string why;
+    const uint32_t id = (uint32_t)mgr_.robotCount(cmd.world) - 1;
+    if (cmd.speeds) mgr_.setControlMode(cmd.world, id, kModeVelocity, why);
 }
 
-// Used by /cmd_spawn and by the button. Says in the status line how many fitted.
-void App::addRobots(uint32_t world, const std::vector<Sim::RobotSpawn> &list, int wanted)
+// The button. Cells that look free may be promised to other robots, and only the planner knows that.
+// So a planner is asked to place the new robots itself (WorldState.robots_wanted).
+void App::askForRobots(uint32_t world, int count)
+{
+    WorldDesk &desk = desks_[world];
+    if (desk.planned) desk.wanted = std::min(desk.wanted + count, room(world) - mgr_.robotCount(world));
+    else addRobots(world, mgr_.autoPlace(world, count, RobotDefaults {}), count);
+}
+
+// Says on stderr how many fitted, and returns it.
+int App::addRobots(uint32_t world, const std::vector<Sim::RobotSpawn> &list, int wanted)
 {
     std::string why;
     int added = 0;
@@ -268,15 +290,15 @@ void App::addRobots(uint32_t world, const std::vector<Sim::RobotSpawn> &list, in
         if (id < 0) break;
         desks_[world].paths[(size_t)id].clear();
         desks_[world].tasks[(size_t)id] = RobotTask {};
+        desks_[world].parcels[(size_t)id] = 0;
         added++;
     }
     if (added == wanted) {
-        status_ = "Added " + std::to_string(added) + " robot(s) to " + names_[world];
+        fprintf(stderr, "Added %d robot(s) to %s\n", added, names_[world].c_str());
     } else {
-        status_ = "Added " + std::to_string(added) + " of " + std::to_string(wanted) + ": " +
-                  (why.empty() ? whyNotMore(world) : why);
+        fprintf(stderr, "Added %d of %d: %s\n", added, wanted, (why.empty() ? whyNotMore(world) : why).c_str());
     }
-    fprintf(stderr, "%s\n", status_.c_str());
+    return added;
 }
 
 std::string App::whyNotMore(uint32_t world) const
@@ -302,7 +324,7 @@ void App::stepWorlds()
         owed_ -= dt_;
         step_++;
         for (uint32_t w = 0; w < desks_.size(); w++) {
-            bridge_.publish(mgr_, w, (uint32_t)mgr_.robotCount(w), step_, dt_);
+            bridge_.publish(mgr_, w, (uint32_t)mgr_.robotCount(w), (uint32_t)desks_[w].wanted, step_, dt_);
             if (desks_[w].watch.due(simTime())) watchWorld(w);
         }
     }
@@ -324,29 +346,30 @@ void App::drawControls()
 {
     WorldDesk &desk = desks_[shown_];
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Once);
-    ImGui::SetNextWindowSize(ImVec2(280, 620), ImGuiCond_Once);
+    ImGui::SetNextWindowSize(ImVec2(280, 460), ImGuiCond_Once);
     ImGui::Begin("Controls");
     ImGui::Checkbox("Playing", &playing_);
     ImGui::SliderFloat("Speed", &speed_, 0.1f, kMostSpeed, "%.1fx");
-    ImGui::TextWrapped("Waypoints come in over ZeroMQ (topic cmd).");
-    ImGui::TextWrapped("Blue: moving   Cyan: finished   Orange: blocked by wall   Pink: robot contact");
-    ImGui::Separator();
-
-    ImGui::Text("Robots: %d / %d", mgr_.robotCount(shown_), std::min(mgr_.maxRobots(), mgr_.movableCells(shown_)));
+    ImGui::Text("Robots: %d / %d", mgr_.robotCount(shown_), room(shown_));
+    if (desk.wanted > 0) {
+        ImGui::SameLine();
+        ImGui::Text("(+%d)", desk.wanted);
+    }
     ImGui::SetNextItemWidth(100.f);
     ImGui::InputInt("##add", &addCount_);
     addCount_ = std::max(addCount_, 1);
     ImGui::SameLine();
-    if (ImGui::Button("Add robots")) addRobots(shown_, mgr_.autoPlace(shown_, addCount_, RobotDefaults {}), addCount_);
+    if (ImGui::Button("Add robots")) askForRobots(shown_, addCount_);
     ImGui::Separator();
 
-    ImGui::Text("View: wheel = zoom, drag = pan");
     if (ImGui::Button("Zoom +")) desk.view.zoomBy(1.25f);
     ImGui::SameLine();
     if (ImGui::Button("Zoom -")) desk.view.zoomBy(1 / 1.25f);
     ImGui::SameLine();
     if (ImGui::Button("Fit")) desk.view.fit();
-    ImGui::Text("Zoom: %.0f%%", desk.view.zoom() * 100.f);
+    ImGui::Separator();
+
+    floorLegend(*desk.plan);
     ImGui::Separator();
 
     const int32_t robot = watchView_.controls(desk.watch, simTime());
@@ -354,13 +377,6 @@ void App::drawControls()
         const RobotState s = mgr_.robotState(shown_, (uint32_t)robot);
         desk.view.show(s.x, s.y);
     }
-    ImGui::Separator();
-
-    if (ImGui::Button(window_.fullscreen() ? "Exit full screen" : "Full screen")) window_.toggleFullscreen();
-    ImGui::SameLine();
-    if (ImGui::Button("Minimise")) window_.minimise();
-    ImGui::TextDisabled("F11: full screen   Esc: leave full screen");
-    ImGui::TextWrapped("%s", status_.c_str());
     ImGui::End();
 }
 
@@ -385,7 +401,8 @@ void App::drawMap()
         ImGui::EndTabBar();
     }
     WorldDesk &desk = desks_[shown_];
-    desk.view.draw({ mgr_, shown_, *desk.map, desk.paths, desk.watch, desk.robots, watchView_ });
+    desk.view.draw({ mgr_, shown_, *desk.map, *desk.plan, desk.paths, desk.parcels, desk.watch,
+                     desk.robots, watchView_ });
     ImGui::End();
 }
 

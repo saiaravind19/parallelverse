@@ -85,7 +85,7 @@ Bridge::~Bridge()
     if (context_) zmq_ctx_term(context_);
 }
 
-void Bridge::publish(const Manager &mgr, uint32_t world, uint32_t robots, uint64_t step, float dt)
+void Bridge::publish(const Manager &mgr, uint32_t world, uint32_t robots, uint32_t wanted, uint64_t step, float dt)
 {
     sim2d_msgs_WorldState ws = sim2d_msgs_WorldState_init_zero;
     ws.has_header = true;
@@ -93,6 +93,7 @@ void Bridge::publish(const Manager &mgr, uint32_t world, uint32_t robots, uint64
     ws.header.stamp_ms = (uint64_t)(step * dt * 1000.0);
     std::snprintf(ws.header.frame_id, sizeof(ws.header.frame_id), "map");
     ws.world_id = world;
+    ws.robots_wanted = wanted;
     StateCtx ctx { &mgr, world, robots };
     ws.robots.funcs.encode = encodeRobots;
     ws.robots.arg = &ctx;
@@ -155,6 +156,7 @@ int Bridge::poll(Command &cmd)
         cmd.world = rg.world_id;
         cmd.robot = rg.robot_id;
         cmd.hasPose = rg.has_goal;
+        cmd.parcel = rg.has_parcel;
         cmd.x = rg.goal.x;
         cmd.y = rg.goal.y;
         cmd.waitsFor = rg.has_waits_for && rg.waits_for <= INT32_MAX ? (int32_t)rg.waits_for : -1;
@@ -177,6 +179,7 @@ int Bridge::poll(Command &cmd)
         cmd.vmax = sc.vmax;
         cmd.amax = sc.amax;
         cmd.omegamax = sc.omegamax;
+        cmd.speeds = sc.control_mode == sim2d_msgs_ControlMode_CONTROL_MODE_VELOCITY;
         return 1;
     }
     return -1;

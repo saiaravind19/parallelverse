@@ -97,6 +97,7 @@ bool loadScene(const std::string &path, float &dt,
             init.map.cells[i] = map.occupied[i];
         }
         init.dirs = map.dirs;
+        init.plan = FloorPlan(map, map_path.string());
 
         const json none = json::array();
         const json &robots = wj.contains("robots") ? wj["robots"] : none;

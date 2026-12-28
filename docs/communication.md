@@ -69,12 +69,19 @@ uv run publish_velocity.py <world> <robot> <linear> <angular> [--hold seconds]
 
 ## Adding robots while it runs
 
-Publish a `SpawnCommand` on `/cmd_spawn` (or use the Add robots button, or
+Publish a `SpawnCommand` on `/cmd_spawn` (or use
 `tools/spawn_robots.py`): `count` robots placed automatically, or one robot at
 `pose`. New robots get the next ids. A world never holds more robots than it has
 movable cells (cells with an arrow, or every free cell if the layout has no
 arrows), nor more than its robot slots (`--max-robots`). The sim prints why a
-spawn was refused.
+spawn was refused. `control_mode` = `CONTROL_MODE_VELOCITY` lets the robot start
+in velocity mode.
+
+The **Add robots** button places robots itself while no planner is connected. As
+soon as one sent a `RobotGoal`, the button only asks: `robots_wanted` in
+`WorldState` says how many more are wanted, and the planner places them with one
+`SpawnCommand` with a `pose` each, in cells it has promised to nobody. Every
+robot placed that way lowers the number by one.
 
 How to tell a robot is done: in `RobotState`, `finished` is true when it has
 reached its last waypoint; `stopped` and `hit_robot` tell you why it halted.
@@ -89,7 +96,8 @@ A planner that hands out only the next few cells should publish `RobotGoal` on
 `/robot_goal`, because its waiting robots have finished their short paths and
 look idle. `goal` is where the robot has to go in the end (left out = nothing to
 do). `waits_for` is the robot that has to drive on first (left out = none).
-Send it when one of the two changes. It does not move the robot, and the last
+`has_parcel` puts the mark for a parcel on the robot. Send it when one of the
+three changes. It does not move the robot, and the last
 message counts. `tools/publish_goal.py` is a working example.
 
 ## Adding a new message type
