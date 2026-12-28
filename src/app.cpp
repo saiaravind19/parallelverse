@@ -114,6 +114,7 @@ private:
     Bridge bridge_;
     Window window_;
     HeatView heatView_;
+    bool showPaths_ = true;          ///< draw the waypoints of the robots
 
     bool playing_ = true;
     float speed_ = 1.f;              ///< times real time
@@ -180,8 +181,7 @@ void App::carryOut(const Command &cmd)
     switch (cmd.kind) {
     case Command::Path:
         if (mgr_.setWaypoints(cmd.world, cmd.robot, cmd.pts, why)) {
-            std::vector<Vec2> &drawn = desk.paths[cmd.robot] = cmd.pts;
-            drawn.erase(std::remove_if(drawn.begin(), drawn.end(), [](Vec2 p) { return isTurn(p.x); }), drawn.end());
+            desk.paths[cmd.robot] = cmd.pts;
         } else {
             reject("path", cmd.robot, why);
         }
@@ -366,6 +366,7 @@ void App::drawControls()
     floorLegend(*desk.plan);
     ImGui::Separator();
 
+    if (ImGui::Button(showPaths_ ? "Hide paths" : "Show paths")) showPaths_ = !showPaths_;
     heatView_.controls(desk.heat);
     ImGui::End();
 }
@@ -389,7 +390,7 @@ void App::drawMap()
         ImGui::EndTabBar();
     }
     WorldDesk &desk = desks_[shown_];
-    desk.view.draw({ mgr_, shown_, *desk.map, *desk.plan, desk.paths, desk.heat, heatView_, desk.parcels });
+    desk.view.draw({ mgr_, shown_, *desk.map, *desk.plan, desk.paths, showPaths_, desk.heat, heatView_, desk.parcels });
     ImGui::End();
 }
 

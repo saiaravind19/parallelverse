@@ -20,8 +20,8 @@
  */
 #pragma once
 
-#ifndef __CUDACC__  // gpu_sim.cu only needs the plain structs
 #include "gpu_fn.hpp"
+#ifndef __CUDACC__  // gpu_sim.cu only needs the plain structs
 #include <madrona/components.hpp>
 #include <madrona/types.hpp>
 #endif

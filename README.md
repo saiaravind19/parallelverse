@@ -128,6 +128,7 @@ a comb and a raised platform), `sorting_floor_h.json` (one of them).
 | Parcels | delivered so far, and per hour from the last minute. The window counts them itself: a robot that stood in a loading cell and then in a dropping cell |
 | Zoom +, Zoom -, Fit | or use the mouse: wheel = zoom, drag = move |
 | Colour key | what the colours of the floor mean |
+| Hide paths / Show paths | a green line from each robot through the waypoints it was sent and has not reached yet, with a dot at each of them |
 | Show heat map | how much of the last minute or so a robot was in each cell: the brighter the red, the more traffic |
 | F11 | full screen on and off |
 

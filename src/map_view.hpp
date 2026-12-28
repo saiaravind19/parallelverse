@@ -22,6 +22,7 @@ struct MapContent {
     const MapGrid &map;                           ///< walls
     const FloorPlan &plan;                        ///< what the cells are for
     const std::vector<std::vector<Vec2>> &paths;  ///< waypoints per robot
+    bool showPaths;                               ///< draw them
     const HeatMap &heat;                          ///< where the robots spend their time
     const HeatView &heatView;                     ///< whether and how it is shown
     const ParcelCounter &parcels;                 ///< who carries one
@@ -64,7 +65,7 @@ private:
     float cellY(float sy) const { return ((corner_.y + size_.y + panY_) - sy) / scale_; }
     Cells visible(const MapGrid &map) const;
     void drawGrid(ImDrawList *dl, const MapGrid &map, const Cells &cells) const;
-    void drawPath(ImDrawList *dl, const std::vector<Vec2> &path) const;
+    void drawWay(ImDrawList *dl, const std::vector<Vec2> &line) const;
     void drawRobot(ImDrawList *dl, const RobotState &state, float radius, uint32_t id, bool parcel) const;
 
     float zoom_ = 1.f;                 ///< 1 = the whole map fits

@@ -70,6 +70,19 @@ MapView::Cells MapView::visible(const MapGrid &map) const
              std::min(map.height - 1, (int32_t)std::floor(cellY(corner_.y))) };
 }
 
+/// The line from the robot through the waypoints it has not reached yet. Empty if there is none, as after a switch to speeds.
+static std::vector<Vec2> waypointsLeft(const std::vector<Vec2> &path, const RobotState &s)
+{
+    std::vector<Vec2> line;
+    const size_t end = std::min(path.size(), (size_t)std::max<int32_t>(0, s.count));
+    for (size_t i = (size_t)std::max<int32_t>(0, s.next); i < end; i++) {
+        if (line.empty()) line.push_back(Vec2 { s.x, s.y });
+        if (!isTurn(path[i].x)) line.push_back(path[i]);
+    }
+    if (line.size() == 1) line.clear();        // only turns
+    return line;
+}
+
 void MapView::draw(const MapContent &what)
 {
     corner_ = ImGui::GetCursorScreenPos();
@@ -91,8 +104,12 @@ void MapView::draw(const MapContent &what)
     what.heatView.draw(dl, what.heat, what.map.cells, what.map.width,
                        cells.x0, cells.y0, cells.x1, cells.y1, place);
     drawGrid(dl, what.map, cells);
-    for (uint32_t r = 0; r < (uint32_t)what.mgr.robotCount(what.world); r++) {
-        drawPath(dl, what.paths[r]);
+    const uint32_t robots = (uint32_t)what.mgr.robotCount(what.world);
+    for (uint32_t r = 0; what.showPaths && r < robots; r++) {     // all lines first, so that no robot is hidden behind one
+        const RobotState s = what.mgr.robotState(what.world, r);
+        drawWay(dl, waypointsLeft(what.paths[r], s));
+    }
+    for (uint32_t r = 0; r < robots; r++) {
         drawRobot(dl, what.mgr.robotState(what.world, r), what.mgr.robotRadius(what.world, r), r,
                   what.parcels.carries(r));
     }
@@ -112,13 +129,14 @@ void MapView::drawGrid(ImDrawList *dl, const MapGrid &map, const Cells &cells) c
     }
 }
 
-void MapView::drawPath(ImDrawList *dl, const std::vector<Vec2> &path) const
+// From the robot through its waypoints, with a dot at each of them.
+void MapView::drawWay(ImDrawList *dl, const std::vector<Vec2> &line) const
 {
     const float dot = std::fmin(4.f, std::fmax(1.5f, scale_ * 0.1f));
-    for (size_t i = 0; i < path.size(); i++) {
-        const ImVec2 p = toScreen(path[i].x, path[i].y);
+    for (size_t i = 1; i < line.size(); i++) {
+        const ImVec2 p = toScreen(line[i].x, line[i].y);
+        dl->AddLine(toScreen(line[i - 1].x, line[i - 1].y), p, IM_COL32(120, 200, 120, 255), 1.5f);
         dl->AddCircleFilled(p, dot, IM_COL32(120, 200, 120, 255));
-        if (i > 0) dl->AddLine(toScreen(path[i - 1].x, path[i - 1].y), p, IM_COL32(120, 200, 120, 120), 1.f);
     }
 }
 
