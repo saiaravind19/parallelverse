@@ -93,7 +93,7 @@ void floorLegend(const FloorPlan &plan)
         if (use == CellUse::Rack) name += " (" + std::to_string(plan.mostLevels()) + " bins)";
         entry(colourOf(plan, use), name, count);
     }
-    entry(kParcelColour, "Parcel", count);
+    if (plan.has(CellUse::Feed)) entry(kParcelColour, "Parcel", count);
 }
 
 void drawFloor(ImDrawList *dl, const FloorPlan &plan, int32_t width, int32_t x0, int32_t y0, int32_t x1, int32_t y1,

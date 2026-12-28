@@ -87,15 +87,15 @@ void MapView::draw(const MapContent &what)
     dl->PushClipRect(corner_, end, true);
     dl->AddRectFilled(corner_, end, IM_COL32(25, 25, 30, 255));
     drawFloor(dl, what.plan, what.map.width, cells.x0, cells.y0, cells.x1, cells.y1,
-              what.watchView.heatShown(), place);
-    what.watchView.drawHeat(dl, what.watch, what.map.cells, what.map.width,
-                            cells.x0, cells.y0, cells.x1, cells.y1, place);
+              what.heatView.shown(), place);
+    what.heatView.draw(dl, what.heat, what.map.cells, what.map.width,
+                       cells.x0, cells.y0, cells.x1, cells.y1, place);
     drawGrid(dl, what.map, cells);
     for (uint32_t r = 0; r < (uint32_t)what.mgr.robotCount(what.world); r++) {
         drawPath(dl, what.paths[r]);
-        drawRobot(dl, what.mgr.robotState(what.world, r), what.mgr.robotRadius(what.world, r), r, what.parcels[r]);
+        drawRobot(dl, what.mgr.robotState(what.world, r), what.mgr.robotRadius(what.world, r), r,
+                  what.parcels.carries(r));
     }
-    what.watchView.drawMarks(dl, what.watch, what.robots, scale_, place);
     dl->PopClipRect();
 }
 
@@ -134,12 +134,12 @@ void MapView::drawRobot(ImDrawList *dl, const RobotState &s, float radius, uint3
     if (s.stopped) colour = IM_COL32(240, 160, 40, 255);                        // wall stop
     if (s.hitRobot) colour = IM_COL32(255, 110, 230, 255);                      // robot contact: not red, that is the heat map
     dl->AddCircleFilled(c, rad, colour);
-    if (parcel) {
-        const float half = rad * 0.45f;
+    dl->AddLine(c, toScreen(s.x + std::cos(s.theta) * 0.3f, s.y + std::sin(s.theta) * 0.3f),
+                IM_COL32(255, 255, 255, 255), std::clamp(rad * kHeadingWide, 1.f, 2.f));
+    if (parcel) {   // on top of the line, or it would hide the square in a small view
+        const float half = rad * kParcelSize;
         dl->AddRectFilled(ImVec2(c.x - half, c.y - half), ImVec2(c.x + half, c.y + half), kParcelColour);
     }
-    dl->AddLine(c, toScreen(s.x + std::cos(s.theta) * 0.3f, s.y + std::sin(s.theta) * 0.3f),
-                IM_COL32(255, 255, 255, 255), 2.f);
     if (rad < kLabelsFrom) return;
     char label[12];
     std::snprintf(label, sizeof(label), "%u", id);

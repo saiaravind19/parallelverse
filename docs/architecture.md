@@ -76,15 +76,17 @@ flowchart LR
 | `src/floor_view.hpp` / `src/floor_view.cpp` | front end | Colours of bins, queues, feeders, and their legend |
 | `src/map_view.hpp` / `src/map_view.cpp` | front end | `MapView`: draws one world, zoom and pan |
 | `src/floor_plan.hpp` / `src/floor_plan.cpp` | host | `FloorPlan`: what each cell is for, from the zones of the layout and its bins file |
-| `src/floor_watch.hpp` / `src/floor_watch.cpp` | host | `FloorWatch`: heat map, held-up robots and deadlocks of one world. Knows neither the sim nor a planner |
-| `src/watch_view.hpp` / `src/watch_view.cpp` | front end | `WatchView`: shows them in the window |
+| `src/parcel_counter.hpp` / `src/parcel_counter.cpp` | host | `ParcelCounter`: who carries a parcel and how many were delivered, seen from what the robots do |
+| `src/heat_map.hpp` / `src/heat_map.cpp` | host | `HeatMap`: how much of the time a robot was in each cell. Knows neither the sim nor a planner |
+| `src/heat_view.hpp` / `src/heat_view.cpp` | front end | `HeatView`: shows it in the window |
 | `src/gpu_backend.hpp` / `src/gpu_backend.cpp` | host | The GPU version for `Manager`: collects commands, chooses how each world is stepped |
 | `src/gpu_sim.hpp` / `src/gpu_sim.cu` | sim (GPU) | The step rules as CUDA kernels ([GPU version](gpu.md)) |
 | `src/bench.cpp` | front end | `sim2d_bench`: headless speed test |
 | `src/collision_test.cpp` | test | Collision scenarios run through `Manager` |
 | `src/backend_test.cpp` | test | Compares the CPU or GPU version with a simple reference simulator |
 | `src/floor_plan_test.cpp` | test | `FloorPlan` with a small layout written by the test |
-| `src/floor_watch_test.cpp` | test | `FloorWatch` with robots placed by hand |
+| `src/parcel_counter_test.cpp` | test | `ParcelCounter` with robots moved by hand |
+| `src/heat_map_test.cpp` | test | `HeatMap` with robots placed by hand |
 | `src/map_check.cpp` | tool | `sim2d_map_check`: prints a layout as ASCII |
 
 **Layering rule.** `app.cpp` (and any future front end) only calls `Manager`.
@@ -149,17 +151,15 @@ flowchart TD
     D -- "/cmd_path" --> E["Manager::setWaypoints()<br/>+ keep a copy for drawing"]
     D -- "/cmd_vel" --> F["Manager::setVelocity()"]
     D -- "/cmd_spawn" --> G["App::addRobots()<br/>autoPlace / addRobot"]
-    D -- "/robot_goal" --> G2["App::setGoal()<br/>only for the deadlock view"]
     E --> D
     F --> D
     G --> D
-    G2 --> D
     D -- none left --> H["accum += elapsed × speed"]
-    H --> I{"playing and<br/>accum ≥ dt?"}
-    I -- yes --> J["Manager::step()<br/>all worlds"]
+    H --> I{"playing and<br/>accum ≥ dt and<br/>frame has time left?"}
+    I -- yes --> I2["waitForPlanners()<br/>only those that send /state_answered"] --> J["Manager::step()<br/>all worlds"]
     J --> K["Bridge::publish()<br/>every world"]
-    K --> K2["FloorWatch::look()<br/>5 times a simulated second"]
-    K2 --> L[accum -= dt] --> I
+    K --> K2["HeatMap and ParcelCounter look()<br/>5 times a simulated second"]
+    K2 --> L["accum -= dt<br/>read waiting commands"] --> I
     I -- no --> M["draw Controls + Map tab<br/>(reads RobotState)"]
     M --> N[glfwSwapBuffers, v-sync] --> A
 ```

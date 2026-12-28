@@ -73,7 +73,7 @@ bool Bridge::open()
         zmq_bind(service_, "tcp://*:5557") != 0) {
         return false;
     }
-    for (const char *topic : { "/cmd_path", "/cmd_spawn", "/cmd_vel", "/robot_goal" }) {
+    for (const char *topic : { "/cmd_path", "/cmd_spawn", "/cmd_vel", "/state_answered" }) {
         zmq_setsockopt(commands_, ZMQ_SUBSCRIBE, topic, std::strlen(topic));
     }
     return true;
@@ -107,6 +107,12 @@ void Bridge::publish(const Manager &mgr, uint32_t world, uint32_t robots, uint32
     std::string topic = "/world_" + std::to_string(world) + "/state";
     zmq_send(state_, topic.data(), topic.size(), ZMQ_SNDMORE);
     zmq_send(state_, stateBuf_.data(), os.bytes_written, 0);
+}
+
+void Bridge::waitForCommand(long ms)
+{
+    zmq_pollitem_t item { commands_, 0, ZMQ_POLLIN, 0 };
+    zmq_poll(&item, 1, ms);
 }
 
 int Bridge::poll(Command &cmd)
@@ -146,20 +152,12 @@ int Bridge::poll(Command &cmd)
         cmd.angular = vc.angular;
         return 1;
     }
-    if (tn == 11 && std::memcmp(topic, "/robot_goal", 11) == 0) {
-        cmd.kind = Command::Goal;
-        sim2d_msgs_RobotGoal rg = sim2d_msgs_RobotGoal_init_zero;
-        if (!pb_decode(&is, sim2d_msgs_RobotGoal_fields, &rg)) {
-            fprintf(stderr, "ignored bad RobotGoal: %s\n", PB_GET_ERROR(&is));
-            return -1;
-        }
-        cmd.world = rg.world_id;
-        cmd.robot = rg.robot_id;
-        cmd.hasPose = rg.has_goal;
-        cmd.parcel = rg.has_parcel;
-        cmd.x = rg.goal.x;
-        cmd.y = rg.goal.y;
-        cmd.waitsFor = rg.has_waits_for && rg.waits_for <= INT32_MAX ? (int32_t)rg.waits_for : -1;
+    if (tn == 15 && std::memcmp(topic, "/state_answered", 15) == 0) {
+        cmd.kind = Command::Answered;
+        sim2d_msgs_StateAnswered sa = sim2d_msgs_StateAnswered_init_zero;
+        if (!pb_decode(&is, sim2d_msgs_StateAnswered_fields, &sa)) return -1;
+        cmd.world = sa.world_id;
+        cmd.seq = sa.seq;
         return 1;
     }
     if (tn == 10 && std::memcmp(topic, "/cmd_spawn", 10) == 0) {

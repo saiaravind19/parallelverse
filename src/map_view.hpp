@@ -9,8 +9,9 @@
 #include <imgui.h>
 
 #include "floor_view.hpp"
+#include "heat_view.hpp"
 #include "mgr.hpp"
-#include "watch_view.hpp"
+#include "parcel_counter.hpp"
 
 namespace sim2d {
 
@@ -21,10 +22,9 @@ struct MapContent {
     const MapGrid &map;                           ///< walls
     const FloorPlan &plan;                        ///< what the cells are for
     const std::vector<std::vector<Vec2>> &paths;  ///< waypoints per robot
-    const std::vector<uint8_t> &parcels;          ///< per robot: 1 = it carries one
-    const FloorWatch &watch;                      ///< heat, held-up robots, deadlocks
-    const std::vector<WatchedRobot> &robots;      ///< robots as `watch` last saw them
-    const WatchView &watchView;                   ///< what of it is shown
+    const HeatMap &heat;                          ///< where the robots spend their time
+    const HeatView &heatView;                     ///< whether and how it is shown
+    const ParcelCounter &parcels;                 ///< who carries one
 };
 
 /// The view of one world. The wheel zooms around the cursor, dragging moves the map.
@@ -51,6 +51,8 @@ private:
     static constexpr float kShowScale = 40.f;    ///< show() zooms in to at least so many px per metre
     static constexpr float kGridFrom = 4.f;      ///< px per metre from which the grid is drawn
     static constexpr float kLabelsFrom = 5.f;    ///< robot radius (px) from which the numbers are drawn
+    static constexpr float kParcelSize = 0.65f;   ///< half the side of the parcel square, as a share of the robot's radius
+    static constexpr float kHeadingWide = 0.2f;   ///< width of the line that shows the heading, as a share of the robot's radius
 
     /// The cells that can be seen: x0..x1, y0..y1.
     struct Cells { int32_t x0, y0, x1, y1; };

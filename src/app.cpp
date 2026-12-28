@@ -12,15 +12,16 @@
  * Who does what:
  * - Bridge (bridge.hpp): messages from and to planners
  * - Manager (mgr.hpp): the simulation
- * - FloorWatch (floor_watch.hpp): heat map, held-up robots, deadlocks
+ * - HeatMap (heat_map.hpp): where the robots spend their time
+ * - ParcelCounter (parcel_counter.hpp): who carries a parcel, and how many were delivered
  * - FloorPlan (floor_plan.hpp): what the cells are for: bins, queues, feeders
- * - Window, MapView, WatchView, floor_view.hpp: what is on the screen
+ * - Window, MapView, HeatView, floor_view.hpp: what is on the screen
  * - App (here): connects them, once per frame
  *
  * Everything runs on one thread. Each frame: answer one control-mode
- * request, carry out every waiting command, run the steps owed by
- * `elapsed * speed / dt`, publish one WorldState per world after each step,
- * and draw.
+ * request, run the steps owed by `elapsed * speed / dt` (as many as fit), and
+ * draw. Before each step every waiting command is carried out, after it one
+ * WorldState per world is published.
  *
  * @see docs/architecture.md, sections 2 and 3
  * @see docs/communication.md
@@ -36,18 +37,22 @@
 
 #include "bridge.hpp"
 #include "config.hpp"
-#include "floor_watch.hpp"
+#include "heat_map.hpp"
+#include "heat_view.hpp"
 #include "map_view.hpp"
 #include "mgr.hpp"
-#include "watch_view.hpp"
+#include "parcel_counter.hpp"
 #include "window.hpp"
 
 using namespace sim2d;
 
 namespace {
 
-constexpr float kAtGoal = 0.5f;           ///< a robot this near its goal (m) has arrived
-constexpr float kMostSpeed = 5.f;         ///< end of the speed slider, times real time
+constexpr float kMostSpeed = 20.f;        ///< end of the speed slider, times real time
+constexpr double kStepTime = 0.025;       ///< s of real time per frame for steps. More: faster at high speed, but fewer pictures
+constexpr uint64_t kAhead = 2;            ///< steps a world may be ahead of a planner that says which states it has answered
+constexpr double kNoAnswer = 1.0;         ///< s of real time without an answer after which the planner counts as gone
+constexpr float kShowSpeed = 0.9f;        ///< show the real speed if it is below this share of the wanted one
 constexpr uint64_t kReportEvery = 100;    ///< print one of so many rejected commands
 
 /// The command line.
@@ -58,59 +63,20 @@ struct Options {
     bool gpu = false;
 };
 
-/// What a planner told about one robot's task, for the deadlock view.
-struct RobotTask {
-    bool told = false;       ///< a planner sent RobotGoal for this robot
-    bool hasGoal = false;    ///< it has a goal (only if told)
-    float goalX = 0;         ///< m
-    float goalY = 0;         ///< m
-    int32_t waitsFor = -1;   ///< robot that has to drive on first; -1 = none
-    float linear = 0;        ///< last speed command, m/s
-    float angular = 0;       ///< last speed command, rad/s
-};
-
 /// What the window keeps about one world.
 struct WorldDesk {
     std::string name;                       ///< title of the tab
     const MapGrid *map;                     ///< walls
     const FloorPlan *plan;                  ///< what the cells are for
     std::vector<std::vector<Vec2>> paths;   ///< waypoints per robot, for drawing
-    std::vector<RobotTask> tasks;           ///< per robot
-    std::vector<uint8_t> parcels;           ///< per robot: 1 = it carries one, as told by a planner
-    std::vector<WatchedRobot> robots;       ///< as `watch` last saw them
-    bool planned = false;                   ///< a planner told goals here, so it chooses where new robots start
-    int wanted = 0;                         ///< robots asked for in the window that the planner has not placed yet
-    FloorWatch watch;                       ///< heat map and deadlocks
+    HeatMap heat;                           ///< where the robots spend their time
+    ParcelCounter parcels;                  ///< parcels carried and delivered
     MapView view;                           ///< zoom and pan
+    bool answers = false;                   ///< a planner says which states it has answered, so the world waits for it
+    uint64_t answered = 0;                  ///< step of the last state it has answered
+    bool planned = false;                   ///< a planner placed robots here, so it chooses where new ones start
+    int wanted = 0;                         ///< robots asked for in the window that the planner has not placed yet
 };
-
-/**
- * @brief What FloorWatch needs to know about one robot.
- *
- * Does the robot want to drive? If a planner sent its goal, that decides.
- * Otherwise the unfinished path or the last speed command does.
- */
-WatchedRobot watched(const RobotState &s, const std::vector<Vec2> &path, const RobotTask &task)
-{
-    WatchedRobot w;
-    w.x = s.x;
-    w.y = s.y;
-    w.theta = s.theta;
-    if (s.mode == kModeVelocity) {
-        w.wants = task.linear != 0 || task.angular != 0;
-        w.dirX = std::cos(s.theta) * task.linear;
-        w.dirY = std::sin(s.theta) * task.linear;
-    } else if (s.next < s.count && s.next < path.size()) {
-        w.wants = true;
-        w.dirX = path[s.next].x - s.x;
-        w.dirY = path[s.next].y - s.y;
-    }
-    if (task.told) {
-        w.wants = task.hasGoal && std::hypot(task.goalX - s.x, task.goalY - s.y) > kAtGoal;
-        w.waitsFor = task.waitsFor;
-    }
-    return w;
-}
 
 /// The running program: connects the simulation, the messages and the window.
 class App {
@@ -127,14 +93,15 @@ public:
 private:
     void readCommands();
     void carryOut(const Command &cmd);
-    void setGoal(const Command &cmd);
     void spawn(const Command &cmd);
     int addRobots(uint32_t world, const std::vector<Sim::RobotSpawn> &list, int wanted);
     void askForRobots(uint32_t world, int count);
     std::string whyNotMore(uint32_t world) const;
     void reject(const char *what, uint32_t robot, const std::string &why);
     void stepWorlds();
-    void watchWorld(uint32_t world);
+    void step();
+    bool waitForPlanners();
+    void look(WorldDesk &desk, uint32_t world);
     double simTime() const { return (double)step_ * dt_; }  ///< s
     void drawControls();
     void drawMap();
@@ -146,12 +113,16 @@ private:
     std::vector<WorldDesk> desks_;   ///< one per world
     Bridge bridge_;
     Window window_;
-    WatchView watchView_;
+    HeatView heatView_;
 
     bool playing_ = true;
     float speed_ = 1.f;              ///< times real time
     float owed_ = 0.f;               ///< simulated time not stepped yet, s
     double last_ = 0;                ///< real time of the last frame, s
+    double lastAnswer_ = 0;          ///< real time when no planner was behind, s
+    double paceTime_ = 0;            ///< real time when realSpeed_ was last measured, s
+    uint64_t paceStep_ = 0;          ///< and the step then
+    float realSpeed_ = 1.f;          ///< times real time, as measured
     uint64_t step_ = 0;              ///< steps so far
     uint64_t rejected_ = 0;          ///< commands rejected so far
     uint32_t shown_ = 0;             ///< world whose tab is open
@@ -165,7 +136,7 @@ App::App(Manager &mgr, const std::vector<WorldSpec> &worlds, const std::vector<s
     for (size_t w = 0; w < worlds.size(); w++) {
         const MapGrid &map = worlds[w].map;
         desks_.push_back({ names[w], &map, &worlds[w].plan, std::vector<std::vector<Vec2>>(slots),
-                           std::vector<RobotTask>(slots), std::vector<uint8_t>(slots), {}, false, 0, FloorWatch(map.width, map.height), {} });
+                           HeatMap(map.width, map.height), ParcelCounter(worlds[w].plan, map.width), {} });
     }
 }
 
@@ -184,7 +155,6 @@ void App::run()
     while (!window_.closed()) {
         window_.pollInput();
         bridge_.serveControlMode(mgr_, names_);
-        readCommands();
         stepWorlds();
         window_.beginFrame();
         drawControls();
@@ -213,18 +183,14 @@ void App::carryOut(const Command &cmd)
         else reject("path", cmd.robot, why);
         break;
     case Command::Velocity:
-        if (mgr_.setVelocity(cmd.world, cmd.robot, cmd.linear, cmd.angular, why)) {
-            desk.tasks[cmd.robot].linear = cmd.linear;
-            desk.tasks[cmd.robot].angular = cmd.angular;
-        } else {
-            reject("velocity", cmd.robot, why);
-        }
-        break;
-    case Command::Goal:
-        setGoal(cmd);
+        if (!mgr_.setVelocity(cmd.world, cmd.robot, cmd.linear, cmd.angular, why)) reject("velocity", cmd.robot, why);
         break;
     case Command::Spawn:
         spawn(cmd);
+        break;
+    case Command::Answered:
+        desk.answers = true;
+        desk.answered = std::max(desk.answered, cmd.seq);
         break;
     }
 }
@@ -232,19 +198,6 @@ void App::carryOut(const Command &cmd)
 void App::reject(const char *what, uint32_t robot, const std::string &why)
 {
     if (rejected_++ % kReportEvery == 0) fprintf(stderr, "ignored %s for robot %u: %s\n", what, robot, why.c_str());
-}
-
-void App::setGoal(const Command &cmd)
-{
-    if ((int64_t)cmd.robot >= mgr_.robotCount(cmd.world)) return;
-    RobotTask &task = desks_[cmd.world].tasks[cmd.robot];
-    task.told = true;
-    desks_[cmd.world].planned = true;
-    task.hasGoal = cmd.hasPose;
-    task.goalX = cmd.x;
-    task.goalY = cmd.y;
-    task.waitsFor = cmd.waitsFor;
-    desks_[cmd.world].parcels[cmd.robot] = cmd.parcel;
 }
 
 void App::spawn(const Command &cmd)
@@ -263,6 +216,7 @@ void App::spawn(const Command &cmd)
     one.aMax = cmd.amax > 0 ? cmd.amax : d.aMax;
     one.omegaMax = cmd.omegamax > 0 ? cmd.omegamax : d.omegaMax;
     one.active = 1;
+    desks_[cmd.world].planned = true;
     if (addRobots(cmd.world, { one }, 1) == 0) return;
     int &wanted = desks_[cmd.world].wanted;
     if (wanted > 0) wanted--;
@@ -289,8 +243,6 @@ int App::addRobots(uint32_t world, const std::vector<Sim::RobotSpawn> &list, int
         const int id = mgr_.addRobot(world, one, why);
         if (id < 0) break;
         desks_[world].paths[(size_t)id].clear();
-        desks_[world].tasks[(size_t)id] = RobotTask {};
-        desks_[world].parcels[(size_t)id] = 0;
         added++;
     }
     if (added == wanted) {
@@ -312,32 +264,66 @@ std::string App::whyNotMore(uint32_t world) const
 
 // ---- Simulation ----
 
-// Steps at real time * speed, and publishes the state after each step.
+// Steps at real time * speed, or as fast as the computer and the planners can.
 void App::stepWorlds()
 {
     const double now = window_.seconds();
     owed_ += (float)(now - last_) * speed_;
     last_ = now;
     if (!playing_) owed_ = 0.f;
-    while (owed_ >= dt_) {
-        mgr_.step();
+    readCommands();
+    while (owed_ >= dt_ && window_.seconds() - now < kStepTime) {
+        if (!waitForPlanners()) continue;
+        step();
         owed_ -= dt_;
-        step_++;
-        for (uint32_t w = 0; w < desks_.size(); w++) {
-            bridge_.publish(mgr_, w, (uint32_t)mgr_.robotCount(w), (uint32_t)desks_[w].wanted, step_, dt_);
-            if (desks_[w].watch.due(simTime())) watchWorld(w);
-        }
+        readCommands();
+    }
+    owed_ = std::min(owed_, dt_);   // what did not fit is dropped, or it would pile up
+    if (now - paceTime_ < 1) return;
+    realSpeed_ = (float)((double)(step_ - paceStep_) * dt_ / (now - paceTime_));
+    paceTime_ = now;
+    paceStep_ = step_;
+}
+
+// Commands that come too late in simulated time let robots touch. So a world does not run away from a planner that says
+// which states it has answered. False if one is still behind.
+bool App::waitForPlanners()
+{
+    const auto behind = [this](const WorldDesk &d) { return d.answers && step_ >= d.answered + kAhead; };
+    if (std::none_of(desks_.begin(), desks_.end(), behind)) {
+        lastAnswer_ = window_.seconds();
+        return true;
+    }
+    if (window_.seconds() - lastAnswer_ > kNoAnswer) {
+        for (WorldDesk &d : desks_) if (behind(d)) d.answers = false;   // until it answers again
+        return true;
+    }
+    bridge_.waitForCommand(1);
+    readCommands();
+    return false;
+}
+
+void App::step()
+{
+    mgr_.step();
+    step_++;
+    for (uint32_t w = 0; w < desks_.size(); w++) {
+        bridge_.publish(mgr_, w, (uint32_t)mgr_.robotCount(w), (uint32_t)desks_[w].wanted, step_, dt_);
+        if (desks_[w].heat.due(simTime())) look(desks_[w], w);
     }
 }
 
-void App::watchWorld(uint32_t world)
+void App::look(WorldDesk &desk, uint32_t world)
 {
-    WorldDesk &desk = desks_[world];
-    desk.robots.resize((size_t)mgr_.robotCount(world));
-    for (uint32_t r = 0; r < desk.robots.size(); r++) {
-        desk.robots[r] = watched(mgr_.robotState(world, r), desk.paths[r], desk.tasks[r]);
+    std::vector<HeatMap::Point> robots((size_t)mgr_.robotCount(world));
+    std::vector<ParcelCounter::Robot> moving(robots.size());
+    for (uint32_t r = 0; r < robots.size(); r++) {
+        const RobotState s = mgr_.robotState(world, r);
+        robots[r] = { s.x, s.y };
+        moving[r] = { s.x, s.y, s.v };
     }
-    desk.watch.look(simTime(), desk.robots);
+    desk.heat.look(simTime(), robots);
+    desk.parcels.look(simTime(), moving);
 }
 
 // ---- Window ----
@@ -350,6 +336,7 @@ void App::drawControls()
     ImGui::Begin("Controls");
     ImGui::Checkbox("Playing", &playing_);
     ImGui::SliderFloat("Speed", &speed_, 0.1f, kMostSpeed, "%.1fx");
+    if (playing_ && realSpeed_ < kShowSpeed * speed_) ImGui::Text("Running at %.1fx", realSpeed_);
     ImGui::Text("Robots: %d / %d", mgr_.robotCount(shown_), room(shown_));
     if (desk.wanted > 0) {
         ImGui::SameLine();
@@ -360,6 +347,9 @@ void App::drawControls()
     addCount_ = std::max(addCount_, 1);
     ImGui::SameLine();
     if (ImGui::Button("Add robots")) askForRobots(shown_, addCount_);
+    if (desk.parcels.useful()) {
+        ImGui::Text("Parcels: %lld   Per hour: %.0f", (long long)desk.parcels.total(), desk.parcels.perHour());
+    }
     ImGui::Separator();
 
     if (ImGui::Button("Zoom +")) desk.view.zoomBy(1.25f);
@@ -372,11 +362,7 @@ void App::drawControls()
     floorLegend(*desk.plan);
     ImGui::Separator();
 
-    const int32_t robot = watchView_.controls(desk.watch, simTime());
-    if (robot >= 0 && robot < mgr_.robotCount(shown_)) {
-        const RobotState s = mgr_.robotState(shown_, (uint32_t)robot);
-        desk.view.show(s.x, s.y);
-    }
+    heatView_.controls(desk.heat);
     ImGui::End();
 }
 
@@ -390,9 +376,7 @@ void App::drawMap()
     ImGui::Begin("Map", nullptr, ImGuiWindowFlags_NoCollapse);
     if (ImGui::BeginTabBar("worlds")) {
         for (uint32_t w = 0; w < desks_.size(); w++) {
-            // The tab says so if its world has a deadlock. The part after ### keeps it the same tab.
-            const std::string title = desks_[w].name + (desks_[w].watch.deadlocks().empty() ? "" : " (deadlock)") +
-                                      "###world" + std::to_string(w);
+            const std::string title = desks_[w].name + "###world" + std::to_string(w);
             if (ImGui::BeginTabItem(title.c_str())) {
                 shown_ = w;
                 ImGui::EndTabItem();
@@ -401,8 +385,7 @@ void App::drawMap()
         ImGui::EndTabBar();
     }
     WorldDesk &desk = desks_[shown_];
-    desk.view.draw({ mgr_, shown_, *desk.map, *desk.plan, desk.paths, desk.parcels, desk.watch,
-                     desk.robots, watchView_ });
+    desk.view.draw({ mgr_, shown_, *desk.map, *desk.plan, desk.paths, desk.heat, heatView_, desk.parcels });
     ImGui::End();
 }
 

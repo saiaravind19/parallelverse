@@ -25,7 +25,8 @@ add_library(sim2d_core STATIC
     src/map.cpp src/map.hpp
     src/placement.cpp src/world_spec.hpp
     src/floor_plan.cpp src/floor_plan.hpp
-    src/floor_watch.cpp src/floor_watch.hpp
+    src/heat_map.cpp src/heat_map.hpp
+    src/parcel_counter.cpp src/parcel_counter.hpp
     src/geometry.hpp
     src/profile.hpp
     src/types.hpp
@@ -56,8 +57,11 @@ target_link_libraries(sim2d_backend_test PRIVATE sim2d_core)
 add_executable(sim2d_floor_plan_test src/floor_plan_test.cpp)
 target_link_libraries(sim2d_floor_plan_test PRIVATE sim2d_core)
 
-add_executable(sim2d_floor_watch_test src/floor_watch_test.cpp)
-target_link_libraries(sim2d_floor_watch_test PRIVATE sim2d_core)
+add_executable(sim2d_parcel_counter_test src/parcel_counter_test.cpp)
+target_link_libraries(sim2d_parcel_counter_test PRIVATE sim2d_core)
+
+add_executable(sim2d_heat_map_test src/heat_map_test.cpp)
+target_link_libraries(sim2d_heat_map_test PRIVATE sim2d_core)
 
 # ---- GUI app (top-down view, ZeroMQ) ----
 find_package(glfw3 REQUIRED)
@@ -102,7 +106,7 @@ add_executable(parallelverse
     src/window.cpp src/window.hpp
     src/map_view.cpp src/map_view.hpp
     src/floor_view.cpp src/floor_view.hpp
-    src/watch_view.cpp src/watch_view.hpp
+    src/heat_view.cpp src/heat_view.hpp
 )
 target_include_directories(parallelverse PRIVATE ${ZMQ_INCLUDE_DIR})
 target_link_libraries(parallelverse PRIVATE sim2d_msgs sim2d_core sim2d_imgui ${ZMQ_LIBRARY})

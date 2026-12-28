@@ -15,32 +15,31 @@ namespace sim2d {
 /// One decoded command from the SUB socket. Which fields are set depends on `kind`.
 struct Command {
     /// Which topic the command came from.
-    enum Kind { Path, Spawn, Velocity, Goal };
+    enum Kind { Path, Spawn, Velocity, Answered };
     Kind kind = Path;        ///< topic the command came from
     uint32_t world = 0;      ///< world id (every kind)
-    uint32_t robot = 0;      ///< robot id (Path, Velocity, Goal)
+    uint32_t robot = 0;      ///< robot id (Path, Velocity)
     std::vector<Vec2> pts;   ///< waypoints (Path)
     float linear = 0;        ///< m/s (Velocity)
     float angular = 0;       ///< rad/s (Velocity)
     uint32_t count = 0;      ///< robots to place automatically (Spawn, when !hasPose)
-    bool hasPose = false;    ///< Spawn: place one robot at (x, y, theta). Goal: there is a goal at (x, y)
-    float x = 0;             ///< Spawn pose or goal x (m)
-    float y = 0;             ///< Spawn pose or goal y (m)
+    bool hasPose = false;    ///< Spawn: place one robot at (x, y, theta)
+    float x = 0;             ///< Spawn pose x (m)
+    float y = 0;             ///< Spawn pose y (m)
     float theta = 0;         ///< Spawn pose heading (rad)
     float radius = 0;        ///< Spawn radius (m); 0 = default
     float vmax = 0;          ///< Spawn top speed (m/s); 0 = default
     float amax = 0;          ///< Spawn acceleration limit (m/s^2); 0 = default
     float omegamax = 0;      ///< Spawn turn-rate limit (rad/s); 0 = default
+    uint64_t seq = 0;        ///< Answered: step of the state whose commands are all sent
     bool speeds = false;     ///< Spawn: the robot starts in velocity mode
-    bool parcel = false;     ///< Goal: the robot carries a parcel
-    int32_t waitsFor = -1;   ///< Goal: robot that has to drive on first; -1 = none
 };
 
 /**
  * @brief The three sockets and the protobuf messages (proto/sim2d_msgs.proto).
  *
  * - port 5555, PUB: topic `/world_<w>/state`
- * - port 5556, SUB: topics `/cmd_path`, `/cmd_vel`, `/cmd_spawn`, `/robot_goal`
+ * - port 5556, SUB: topics `/cmd_path`, `/cmd_vel`, `/cmd_spawn`, `/state_answered`
  * - port 5557, REP: ControlModeRequest -> ControlModeResponse
  *
  * It only translates messages. What a command does is decided in app.cpp.
@@ -64,6 +63,9 @@ public:
      *         arrived but could not be decoded (or its topic is unknown)
      */
     int poll(Command &cmd);
+
+    /// Wait until a command is there, at most `ms` milliseconds.
+    void waitForCommand(long ms);
 
     /**
      * @brief Publish one world's WorldState on `/world_<w>/state`.

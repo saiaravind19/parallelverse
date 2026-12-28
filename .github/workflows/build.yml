@@ -40,7 +40,8 @@ jobs:
           cd build
           ./sim2d_collision_test
           ./sim2d_floor_plan_test
-          ./sim2d_floor_watch_test
+          ./sim2d_heat_map_test
+          ./sim2d_parcel_counter_test
           ./sim2d_backend_test
           ./sim2d_bench 64 300 100
       - name: Start the app off-screen

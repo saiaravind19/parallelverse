@@ -9,7 +9,7 @@ protobuf body (definitions in `proto/sim2d_msgs.proto`).
 | `/cmd_path` | `PathCommand` | clients -> sim | sim SUB binds `tcp://*:5556` |
 | `/cmd_vel` | `VelocityCommand` | clients -> sim | same SUB socket (5556) |
 | `/cmd_spawn` | `SpawnCommand` | clients -> sim | same SUB socket (5556) |
-| `/robot_goal` | `RobotGoal` | clients -> sim | same SUB socket (5556), optional |
+| `/state_answered` | `StateAnswered` | clients -> sim | same SUB socket (5556), optional |
 | service | `ControlModeRequest` -> `ControlModeResponse` | clients <-> sim | sim REP binds `tcp://*:5557` |
 
 Clients connect (PUB for commands, SUB for state). Many clients can connect to
@@ -78,7 +78,7 @@ spawn was refused. `control_mode` = `CONTROL_MODE_VELOCITY` lets the robot start
 in velocity mode.
 
 The **Add robots** button places robots itself while no planner is connected. As
-soon as one sent a `RobotGoal`, the button only asks: `robots_wanted` in
+soon as one has placed a robot with a `pose`, the button only asks: `robots_wanted` in
 `WorldState` says how many more are wanted, and the planner places them with one
 `SpawnCommand` with a `pose` each, in cells it has promised to nobody. Every
 robot placed that way lowers the number by one.
@@ -86,19 +86,13 @@ robot placed that way lowers the number by one.
 How to tell a robot is done: in `RobotState`, `finished` is true when it has
 reached its last waypoint; `stopped` and `hit_robot` tell you why it halted.
 
-## Goals for the deadlock view
+## Running faster than real time
 
-The window shows held-up robots and deadlocks. To do that it must know whether a
-standing robot wants to drive. Without help it goes by the unfinished path or
-the last speed command, and takes the nearest robot ahead as the one in the way.
-
-A planner that hands out only the next few cells should publish `RobotGoal` on
-`/robot_goal`, because its waiting robots have finished their short paths and
-look idle. `goal` is where the robot has to go in the end (left out = nothing to
-do). `waits_for` is the robot that has to drive on first (left out = none).
-`has_parcel` puts the mark for a parcel on the robot. Send it when one of the
-three changes. It does not move the robot, and the last
-message counts. `tools/publish_goal.py` is a working example.
+At 20 times real time a step takes 2 ms. A planner that needs longer would steer
+by old positions. So it may publish `StateAnswered` on `/state_answered` after the
+commands for a state, with the `header.seq` of that state. The simulator then runs
+at most two steps ahead of it, and the window shows the speed that is left. If a
+planner is silent for a second, the simulator goes on without it.
 
 ## Adding a new message type
 

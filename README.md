@@ -10,25 +10,6 @@ It runs on the CPU, or on an NVIDIA GPU with `--gpu`.
 
 *Click the image to watch the demo on YouTube.*
 
-## How it uses Madrona
-
-Parallelverse is built on the [Madrona](https://github.com/shacklettbp/madrona)
-engine, which runs thousands of environments in one batch using an
-Entity Component System (ECS).
-
-- **Worlds** — each CSV layout becomes one Madrona world. On the CPU, the worlds
-  are spread over all cores.
-- **Entities and components** — every robot is a `Robot` entity built from
-  components such as `RobotPose`, `RobotMotion` and `Path`.
-- **One step** — spawn → control mode → waypoint commands → drive (trapezoidal
-  profile) → collision detect → collision resolve → status.
-- **Shared arrays** — commands and robot states are flat arrays, so the manager
-  handles every world at once, and the ZeroMQ bridge publishes and accepts them
-  as protobuf messages.
-
-The GPU version does not use Madrona. It runs the same step in CUDA kernels
-written for this simulator ([docs/gpu.md](docs/gpu.md)).
-
 ## How to use
 
 ### Download
@@ -109,75 +90,136 @@ cd build                           # Jetson: cd build-jetson
 ./sim2d_collision_test
 ./sim2d_backend_test               # compares with a simple reference simulator
 ./sim2d_floor_plan_test            # zones and bins of a layout
-./sim2d_floor_watch_test           # heat map and deadlock detection
+./sim2d_heat_map_test              # heat map
+./sim2d_parcel_counter_test        # parcel counter
 ./sim2d_bench 64 300 200           # speed: worlds, robots per world, steps
 ```
 
-Add `--gpu` to any of them except the two `sim2d_floor_` tests to test the GPU version.
+Add `--gpu` to any of them except the last three tests to test the GPU version.
 
-### Run
+### Step 1: start it
 
 ```bash
 cd build                                              # Jetson: cd build-jetson
-./parallelverse ../scenes/sample.json                 # robots as listed in the scene
-./parallelverse ../scenes/sample.json --robots 300    # 300 robots per world
-./parallelverse ../scenes/sample.json --gpu           # simulate on the NVIDIA GPU
-./parallelverse ../scenes/sorting_floors.json         # four sorting floors, 600 robots each
+./parallelverse ../scenes/sample.json
 ```
 
-The sorting floors (`maps/sorting_floor_*.csv`) are a raised platform, a
-ground-level H with walkways for people, a wider H and a comb. Robots stand still
-until you send them commands, see [below](#drive-the-robots).
+A window opens. Each layout of the scene is a world with a tab of its own, and
+all worlds run at the same time, whichever tab is open. The robots stand still
+until something sends them commands (step 3).
 
-### Drive the robots
+| Option | What it does |
+|---|---|
+| `--robots 300` | start every world with 300 robots, placed automatically |
+| `--max-robots 1500` | the most robots a world may have (default: every cell a robot can stand on) |
+| `--gpu` | simulate on the NVIDIA GPU |
 
-The Python tools need [uv](https://docs.astral.sh/uv/).
+Some scenes to try: `sample.json` (small rooms), `sorting_floors.json` (four
+sorting floors with 600 robots each: a ground-level H with walkways, a wider H,
+a comb and a raised platform), `sorting_floor_h.json` (one of them).
+
+### Step 2: the window
+
+| Control | What it does |
+|---|---|
+| Playing, Speed | pause, or run at 0.1 to 20 times real time. If the computer or a planner cannot keep up, the real speed is shown below |
+| Robots: 300 / 1500 | robots in this world, and the most it can have |
+| Add robots | brings that many more while it runs |
+| Parcels | delivered so far, and per hour from the last minute. The window counts them itself: a robot that stood in a loading cell and then in a dropping cell |
+| Zoom +, Zoom -, Fit | or use the mouse: wheel = zoom, drag = move |
+| Colour key | what the colours of the floor mean |
+| Show heat map | how much of the last minute or so a robot was in each cell: the brighter the red, the more traffic |
+| F11 | full screen on and off |
+
+**Robots** are blue while they drive, cyan when their path is done, orange when
+a wall stopped them and pink when they touched another robot. A small square is
+a parcel.
+
+### Step 3: drive the robots
+
+By hand, with the Python tools. They need [uv](https://docs.astral.sh/uv/).
+Worlds and robots are counted from 0, positions are in metres from the bottom
+left corner.
 
 ```bash
 cd tools
-uv run make_scene.py                                  # build a scene from layouts
-uv run publish_waypoints.py 0 0 "2.5,9.5 5.5,9.5"     # world 0, robot 0
-uv run spawn_robots.py 0 --count 20                   # add robots while running
+uv run publish_waypoints.py 0 0 "2.5,9.5 5.5,9.5"     # world 0, robot 0: drive through these points
+uv run spawn_robots.py 0 --count 20                   # 20 more robots in world 0
+uv run set_control_mode.py 0 0 velocity               # robot 0 now follows speeds instead of points
+uv run publish_velocity.py 0 0 1.0 0.0 --hold 5       # 1 m/s for 5 seconds
 ```
 
-### Colours of the floor
+### Step 4: connect your own planner
 
-The window colours feeders, queues, waiting areas and dropping cells by the zone
-letters in the layout, and bins, racks and walkways by the file `NAME.bins.csv`
-beside it ([format](docs/layout_rules.md#bins-optional)). The controls show what
-each colour means. A small square on a robot is a parcel. While the heat map is
-on, the lanes show only the heat.
+A planner is a program of its own, in any language that has ZeroMQ and protobuf,
+on the same computer or another one. The messages are in
+[proto/sim2d_msgs.proto](proto/sim2d_msgs.proto).
 
-Robots are blue while they drive, cyan when their path is done, orange when a
-wall stopped them and pink when they touched another robot. How many there are
-at the start comes from the scene file; **Add robots** brings more while it runs.
-If a planner is connected, it chooses where they start. F11 switches full screen on and off.
+1. **Listen** on port 5555, topic `/world_0/state`: where every robot is, after
+   each step (25 times a simulated second).
+2. **Send** on port 5556: waypoints (`/cmd_path`) or speeds (`/cmd_vel`).
+3. **Place robots** yourself, if you like (`/cmd_spawn` with a pose). From then on
+   **Add robots** asks your planner to choose the cells: `robots_wanted` in the
+   state says how many more are wanted.
 
-### Heat map and deadlocks
+4. **Say when you are done** (`/state_answered` with the `seq` of the state), if
+   you like. Then the simulator waits for you when it runs faster than your
+   planner can think. Without it, commands come too late at high speed.
 
-- **Show heat map** colours the cells by how much of the last minute or so a
-  robot was in them: the brighter the red, the more traffic.
-- A robot that wants to drive but has stood still for 10 seconds is **held up**
-  (yellow ring).
-- Held-up robots that wait for each other in a circle are a **deadlock** (white
-  rings joined by lines). The world's tab says so, and **Show** jumps to it.
+The Python tools above are short working examples.
+[docs/communication.md](docs/communication.md) has every message in detail.
 
-This works with any planner. If yours hands out only a few cells at a time, let
-it send each robot's goal too ([how](docs/communication.md#goals-for-the-deadlock-view)):
+### Step 5: use your own floor
+
+1. Draw the floor as a CSV file, one cell per square metre: arrows say which way
+   robots may drive, empty cells are walls, a letter marks feeders, queues and
+   dropping cells ([layout rules](docs/layout_rules.md)).
+2. Optional: a file `NAME.bins.csv` beside it colours bins, racks and walkways
+   ([format](docs/layout_rules.md#bins-optional)).
+3. Make a scene from one or more floors and start it:
 
 ```bash
-uv run publish_goal.py 0 1 "8.5,3.5" --waits-for 2    # robot 1 waits for robot 2
+python3 tools/make_scene.py --map maps/my_floor.csv:50 --out scenes/my_floor.json    # 50 robots
+build/parallelverse scenes/my_floor.json
 ```
 
-The numbers (10 seconds, one minute, ...) are in `WatchSettings` in
-`src/floor_watch.hpp`.
+### If something does not work
 
-More detail: [layout rules](docs/layout_rules.md),
+| What you see | What to do |
+|---|---|
+| `could not bind ZeroMQ ports` | another Parallelverse is still open: close it |
+| `scene error: cannot open scene file` | the path is relative to the folder you are in |
+| Robots do not move | nobody sends commands yet, or **Playing** is off |
+| Commands have no effect | see the reason in the terminal; a robot takes either waypoints or speeds, not both |
+
+### More detail
+
+[Layout rules](docs/layout_rules.md),
 [scene guide](docs/make_scene_guide.md),
 [communication](docs/communication.md),
 [GPU version](docs/gpu.md),
 [architecture](docs/architecture.md),
 [design decisions](docs/design_decisions.md).
+The numbers behind the heat map are in `HeatSettings` in `src/heat_map.hpp`.
+
+## How it uses Madrona
+
+Parallelverse is built on the [Madrona](https://github.com/shacklettbp/madrona)
+engine, which runs thousands of environments in one batch using an
+Entity Component System (ECS).
+
+- **Worlds** — each CSV layout becomes one Madrona world. On the CPU, the worlds
+  are spread over all cores.
+- **Entities and components** — every robot is a `Robot` entity built from
+  components such as `RobotPose`, `RobotMotion` and `Path`.
+- **One step** — spawn → control mode → waypoint commands → drive (trapezoidal
+  profile) → collision detect → collision resolve → status.
+- **Shared arrays** — commands and robot states are flat arrays, so the manager
+  handles every world at once, and the ZeroMQ bridge publishes and accepts them
+  as protobuf messages.
+
+The GPU version does not use Madrona. It runs the same step in CUDA kernels
+written for this simulator ([docs/gpu.md](docs/gpu.md)).
 
 ## Credits
 
