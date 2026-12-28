@@ -21,6 +21,7 @@
 #pragma once
 
 #ifndef __CUDACC__  // gpu_sim.cu only needs the plain structs
+#include "gpu_fn.hpp"
 #include <madrona/components.hpp>
 #include <madrona/types.hpp>
 #endif
@@ -69,6 +70,14 @@ struct Vec2 {
     float x; ///< metres, +x to the right
     float y; ///< metres, +y up
 };
+
+/// Marks a waypoint that is a turn. Far outside every map.
+inline constexpr float kTurnMark = 1e30f;
+
+/// A waypoint of a path that is a turn on the spot to `theta` (rad) instead of a point to drive to.
+SIM2D_FN inline Vec2 turnTo(float theta) { return Vec2 { kTurnMark, theta }; }
+/// Is this waypoint a turn? Then its `y` is the heading.
+SIM2D_FN inline bool isTurn(float x) { return x == kTurnMark; }
 
 /**
  * @brief Per-world singleton: the occupancy grid, 1 m per cell.

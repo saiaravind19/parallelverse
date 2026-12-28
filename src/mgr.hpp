@@ -138,7 +138,8 @@ public:
      *
      * @param world world id
      * @param robot robot id in that world
-     * @param pts   waypoints in the world frame (m); at most limits::maxWaypoints
+     * @param pts   waypoints in the world frame (m), turnTo() for a turn on the
+     *              spot; at most limits::maxWaypoints
      * @param[out] err reason if the call returns false
      * @return false if the robot does not exist, the path is too long, or
      *         the robot is in velocity mode

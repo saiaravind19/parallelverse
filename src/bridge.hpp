@@ -19,7 +19,7 @@ struct Command {
     Kind kind = Path;        ///< topic the command came from
     uint32_t world = 0;      ///< world id (every kind)
     uint32_t robot = 0;      ///< robot id (Path, Velocity)
-    std::vector<Vec2> pts;   ///< waypoints (Path)
+    std::vector<Vec2> pts;   ///< waypoints (Path), see turnTo() for turns
     float linear = 0;        ///< m/s (Velocity)
     float angular = 0;       ///< rad/s (Velocity)
     uint32_t count = 0;      ///< robots to place automatically (Spawn, when !hasPose)

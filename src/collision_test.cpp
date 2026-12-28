@@ -229,6 +229,18 @@ int main(int argc, char **argv)
     check(b5.mode == kModeWaypoint && b5.next >= b5.count && std::fabs(b5.x - 5.5f) < 0.1f,
           "waypoint mode works after switching back");
 
+    // ---- a turn is a waypoint too ----
+    check(mgr.setWaypoints(5, 0, {{b5.x, b5.y}, turnTo(1.5f), {b5.x - 2.f, b5.y}, turnTo(-1.f)}, e5), "path with turns accepted");
+    bool turned = false;
+    for (int i = 0; i < 400; i++) {
+        mgr.step();
+        RobotState s = mgr.robotState(5, 0);
+        turned |= s.next == 2 && std::fabs(s.theta - 1.5f) < 1e-3f && s.x == b5.x && s.y == b5.y;
+    }
+    b5 = mgr.robotState(5, 0);
+    check(turned, "turns on the spot before it drives on");
+    check(b5.next == 4 && std::fabs(b5.theta + 1.f) < 1e-3f && std::fabs(b5.x - 3.5f) < 0.1f, "and at the end of its path");
+
     // ---- no space left (world 6: 3 movable cells) ----
     std::string e6;
     check(mgr.movableCells(6) == 3, "corridor has 3 movable cells");

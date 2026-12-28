@@ -43,6 +43,10 @@ When it publishes: once per simulation step, one `WorldState` per world, so at
 `seq` (step counter) and `stamp_ms` (simulated time). Pausing stops state
 messages.
 
+A turn is a waypoint too: give the same position again with another `theta`, and
+the robot turns on the spot to that heading before it goes on. For all other
+waypoints `theta` does not count: the robot faces where it drives.
+
 How to command a robot: publish a `PathCommand` on `/cmd_path`. A command takes
 effect on the next step and clears the robot's stopped / collided flags. An
 empty path clears the path. A path longer than `SIM2D_MAX_WAYPOINTS` is ignored

@@ -131,7 +131,16 @@ __device__ __forceinline__ void moveRobot(const View &s, const GpuWorld &w,
     } else if (flags & kHasGoal) {
         float dx = target.x - p.x, dy = target.y - p.y;
         float dist = sqrtf(dx * dx + dy * dy);
-        if (dist < 0.05f) {
+        bool reached = dist < 0.05f;
+        if (isTurn(target.x)) {
+            float left = wrapAngle(target.y - m.x);
+            float most = lim.w * dt;
+            m.x = wrapAngle(m.x + fminf(fmaxf(left, -most), most));
+            m.y = 0.f;
+            reached = fabsf(left) <= most;
+            if (!reached) return;
+        }
+        if (reached) {
             // Reached. Fetch the next waypoint, if there is one.
             m.y = 0.f;
             PathState path = s.paths[slot];

@@ -51,13 +51,21 @@ bool encodeRobots(pb_ostream_t *stream, const pb_field_t *field, void *const *ar
     return true;
 }
 
-/// nanopb callback: append each decoded Pose2D to the `std::vector<Vec2>` in `*arg`.
+/// The waypoints read so far, and the last position. The same position again is a turn on the spot.
+struct PathReader {
+    std::vector<Vec2> *pts;
+    Vec2 last;
+};
+
+/// nanopb callback: append each decoded Pose2D to the PathReader in `*arg`.
 bool decodePose(pb_istream_t *stream, const pb_field_t *, void **arg)
 {
-    std::vector<Vec2> *pts = (std::vector<Vec2> *)*arg;
+    PathReader &path = *(PathReader *)*arg;
     sim2d_msgs_Pose2D p = sim2d_msgs_Pose2D_init_zero;
     if (!pb_decode(stream, sim2d_msgs_Pose2D_fields, &p)) return false;
-    pts->push_back(Vec2 { p.x, p.y });
+    const bool again = !path.pts->empty() && p.x == path.last.x && p.y == path.last.y;
+    path.last = Vec2 { p.x, p.y };
+    path.pts->push_back(again ? turnTo(p.theta) : path.last);
     return true;
 }
 
@@ -130,7 +138,8 @@ int Bridge::poll(Command &cmd)
         cmd.pts.clear();
         sim2d_msgs_PathCommand pc = sim2d_msgs_PathCommand_init_zero;
         pc.path.poses.funcs.decode = decodePose;
-        pc.path.poses.arg = &cmd.pts;
+        PathReader reader { &cmd.pts, {} };
+        pc.path.poses.arg = &reader;
         if (!pb_decode(&is, sim2d_msgs_PathCommand_fields, &pc)) {
             fprintf(stderr, "ignored bad PathCommand: %s\n", PB_GET_ERROR(&is));
             return -1;

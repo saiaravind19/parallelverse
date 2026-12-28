@@ -31,7 +31,9 @@ message Pose2D {
   float theta = 3;
 }
 
-// Like nav_msgs/Path: an ordered list of poses to drive through.
+// Like nav_msgs/Path: an ordered list of poses to drive through. Only the
+// position counts, except when it is the same as the one before: then the robot
+// turns on the spot to theta.
 message Path {
   Header header = 1;
   repeated Pose2D poses = 2;

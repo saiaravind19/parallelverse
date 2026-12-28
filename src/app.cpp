@@ -179,8 +179,12 @@ void App::carryOut(const Command &cmd)
     std::string why;
     switch (cmd.kind) {
     case Command::Path:
-        if (mgr_.setWaypoints(cmd.world, cmd.robot, cmd.pts, why)) desk.paths[cmd.robot] = cmd.pts;
-        else reject("path", cmd.robot, why);
+        if (mgr_.setWaypoints(cmd.world, cmd.robot, cmd.pts, why)) {
+            std::vector<Vec2> &drawn = desk.paths[cmd.robot] = cmd.pts;
+            drawn.erase(std::remove_if(drawn.begin(), drawn.end(), [](Vec2 p) { return isTurn(p.x); }), drawn.end());
+        } else {
+            reject("path", cmd.robot, why);
+        }
         break;
     case Command::Velocity:
         if (!mgr_.setVelocity(cmd.world, cmd.robot, cmd.linear, cmd.angular, why)) reject("velocity", cmd.robot, why);

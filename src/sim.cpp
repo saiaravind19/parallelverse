@@ -179,7 +179,8 @@ static inline void applyCommand(const WaypointCmd &cmd,
  * - **Waypoint mode:** the robot turns toward the current waypoint (at most
  *   `omegaMax*dt`). It drives with bs2d::trapezoidSpeed() only while the
  *   heading error is at most 0.5 rad. Within 0.05 m of the waypoint, it
- *   moves on to the next one and its speed is set to 0.
+ *   moves on to the next one and its speed is set to 0. At a waypoint that
+ *   is a turn (isTurn()) it turns on the spot until it has that heading.
  *
  * In both modes, if the new position would make the circle touch a wall
  * (circleHitsWall()), the robot does not move and `stopped` is set. A
@@ -227,6 +228,14 @@ static inline void drive(const MapGrid &map,
     }
 
     Vec2 goal = path.pts[path.next];
+    if (isTurn(goal.x)) {
+        float left = wrapAngle(goal.y - pose.theta);
+        float most = params.omegaMax * dt;
+        pose.theta = wrapAngle(pose.theta + fminf(fmaxf(left, -most), most));
+        motion.v = 0.f;
+        if (fabsf(left) <= most) path.next++;
+        return;
+    }
     float dx = goal.x - pose.x;
     float dy = goal.y - pose.y;
     float dist = std::sqrt(dx * dx + dy * dy);

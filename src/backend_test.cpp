@@ -232,6 +232,18 @@ Drive driveOne(const RefRobot &r, const MapGrid &map, float dt,
             return d;
         }
         Vec2 goal = r.pts[(size_t)r.next];
+        if (isTurn(goal.x)) {
+            float left = wrap(goal.y - r.theta), most = r.omegaMax * dt;
+            if (std::fabs(left) > kPi - kAngleMargin) close |= kTurnSide;
+            if (flip & kTurnSide) left = -left;
+            bool done = std::fabs(left) <= most;
+            if (std::fabs(std::fabs(left) - most) < kAngleMargin) close |= kReached;
+            if (flip & kReached) done = !done;
+            d.theta = wrap(r.theta + fminf(fmaxf(left, -most), most));
+            d.v = 0.f;
+            if (done) d.next++;
+            return d;
+        }
         float dx = goal.x - r.x;
         float dy = goal.y - r.y;
         float dist = std::sqrt(dx * dx + dy * dy);
@@ -825,6 +837,7 @@ void randomCommand(Bench &b, int w, int r, Rng &rng, float switchChance)
             Vec2 p = randomPoint(b.ref[(size_t)w].map, rng);
             if (rng.chance(0.5f)) p = Vec2 { a.x + rng.uni(-1.f, 1.f), a.y + rng.uni(-1.f, 1.f) };
             pts.push_back(p);
+            if (rng.chance(0.2f)) pts.push_back(turnTo(rng.uni(-4.f, 4.f)));
         }
         b.setWaypoints(w, r, pts);
     }

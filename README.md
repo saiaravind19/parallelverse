@@ -157,7 +157,8 @@ on the same computer or another one. The messages are in
 
 1. **Listen** on port 5555, topic `/world_0/state`: where every robot is, after
    each step (25 times a simulated second).
-2. **Send** on port 5556: waypoints (`/cmd_path`) or speeds (`/cmd_vel`).
+2. **Send** on port 5556: waypoints (`/cmd_path`) or speeds (`/cmd_vel`). The same
+   waypoint again with another heading is a turn on the spot.
 3. **Place robots** yourself, if you like (`/cmd_spawn` with a pose). From then on
    **Add robots** asks your planner to choose the cells: `robots_wanted` in the
    state says how many more are wanted.
