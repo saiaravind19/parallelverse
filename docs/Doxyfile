@@ -24,7 +24,7 @@ RECURSIVE              = YES
 USE_MDFILE_AS_MAINPAGE = README.md
 MARKDOWN_SUPPORT       = YES
 
-# Show the systems in sim.cpp and the helpers in app.cpp's anonymous namespace.
+# Show the systems in sim.cpp and the helpers in the anonymous namespaces.
 EXTRACT_ALL            = NO
 EXTRACT_PRIVATE        = YES
 EXTRACT_STATIC         = YES

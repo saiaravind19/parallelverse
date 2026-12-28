@@ -1,0 +1,74 @@
+/**
+ * @file map_view.hpp
+ * @brief MapView: draws one world, with zoom and pan.
+ */
+#pragma once
+
+#include <vector>
+
+#include <imgui.h>
+
+#include "mgr.hpp"
+#include "watch_view.hpp"
+
+namespace sim2d {
+
+/// Everything MapView draws of one world. Only borrowed for the call.
+struct MapContent {
+    const Manager &mgr;                           ///< robot states
+    uint32_t world;                               ///< world id
+    const MapGrid &map;                           ///< walls
+    const std::vector<std::vector<Vec2>> &paths;  ///< waypoints per robot
+    const FloorWatch &watch;                      ///< heat, held-up robots, deadlocks
+    const std::vector<WatchedRobot> &robots;      ///< robots as `watch` last saw them
+    const WatchView &watchView;                   ///< what of it is shown
+};
+
+/// The view of one world. The wheel zooms around the cursor, dragging moves the map.
+class MapView {
+public:
+    /// Zoom around the corner of the map. 1.25 = a quarter larger.
+    void zoomBy(float factor);
+
+    /// Show the whole map.
+    void fit();
+
+    /// Zoom now; 1 = the whole map fits.
+    float zoom() const { return zoom_; }
+
+    /// Bring this point (m) into the middle with the next draw().
+    void show(float x, float y);
+
+    /// Fill the rest of the current ImGui window with the map and read the mouse.
+    void draw(const MapContent &what);
+
+private:
+    static constexpr float kLeastZoom = 0.2f;    ///< smallest zoom()
+    static constexpr float kMostZoom = 60.f;     ///< largest zoom()
+    static constexpr float kShowScale = 40.f;    ///< show() zooms in to at least so many px per metre
+    static constexpr float kGridFrom = 4.f;      ///< px per metre from which the grid is drawn
+    static constexpr float kLabelsFrom = 5.f;    ///< robot radius (px) from which the numbers are drawn
+
+    /// The cells that can be seen: x0..x1, y0..y1.
+    struct Cells { int32_t x0, y0, x1, y1; };
+
+    void readMouse();
+    ImVec2 toScreen(float x, float y) const;
+    float cellX(float sx) const { return (sx - (corner_.x + panX_)) / scale_; }
+    float cellY(float sy) const { return ((corner_.y + size_.y + panY_) - sy) / scale_; }
+    Cells visible(const MapGrid &map) const;
+    void drawWalls(ImDrawList *dl, const MapGrid &map, const Cells &cells) const;
+    void drawGrid(ImDrawList *dl, const MapGrid &map, const Cells &cells) const;
+    void drawPath(ImDrawList *dl, const std::vector<Vec2> &path) const;
+    void drawRobot(ImDrawList *dl, const RobotState &state, float radius, uint32_t id) const;
+
+    float zoom_ = 1.f;                 ///< 1 = the whole map fits
+    float panX_ = 0.f, panY_ = 0.f;    ///< px
+    bool showNext_ = false;            ///< show() was called
+    float showX_ = 0.f, showY_ = 0.f;  ///< m
+    ImVec2 corner_, size_;             ///< top left corner and size of the map area in this frame (px)
+    float fitScale_ = 1.f;             ///< px per metre at zoom 1
+    float scale_ = 1.f;                ///< px per metre now
+};
+
+}

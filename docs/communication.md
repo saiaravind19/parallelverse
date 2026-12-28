@@ -9,6 +9,7 @@ protobuf body (definitions in `proto/sim2d_msgs.proto`).
 | `/cmd_path` | `PathCommand` | clients -> sim | sim SUB binds `tcp://*:5556` |
 | `/cmd_vel` | `VelocityCommand` | clients -> sim | same SUB socket (5556) |
 | `/cmd_spawn` | `SpawnCommand` | clients -> sim | same SUB socket (5556) |
+| `/robot_goal` | `RobotGoal` | clients -> sim | same SUB socket (5556), optional |
 | service | `ControlModeRequest` -> `ControlModeResponse` | clients <-> sim | sim REP binds `tcp://*:5557` |
 
 Clients connect (PUB for commands, SUB for state). Many clients can connect to
@@ -78,6 +79,19 @@ spawn was refused.
 How to tell a robot is done: in `RobotState`, `finished` is true when it has
 reached its last waypoint; `stopped` and `hit_robot` tell you why it halted.
 
+## Goals for the deadlock view
+
+The window shows held-up robots and deadlocks. To do that it must know whether a
+standing robot wants to drive. Without help it goes by the unfinished path or
+the last speed command, and takes the nearest robot ahead as the one in the way.
+
+A planner that hands out only the next few cells should publish `RobotGoal` on
+`/robot_goal`, because its waiting robots have finished their short paths and
+look idle. `goal` is where the robot has to go in the end (left out = nothing to
+do). `waits_for` is the robot that has to drive on first (left out = none).
+Send it when one of the two changes. It does not move the robot, and the last
+message counts. `tools/publish_goal.py` is a working example.
+
 ## Adding a new message type
 
 1. Add the `message` to `proto/sim2d_msgs.proto`. Use `repeated` or strings
@@ -87,12 +101,12 @@ reached its last waypoint; `stopped` and `hit_robot` tell you why it halted.
    regenerates `gen/sim2d_msgs.pb.c/.h` (simulator) and
    `tools/sim2d_msgs_pb2.py` (Python).
 3. Pick a topic name (for example `/world_<w>/events`).
-4. Simulator side (`src/app.cpp`):
+4. Simulator side (`src/bridge.cpp`):
    - to publish: fill the generated struct, encode with `pb_encode`, send the
-     topic frame then the body (copy `publishWorldState`);
-   - to receive: add `zmq_setsockopt(sub, ZMQ_SUBSCRIBE, "<topic>", ...)`,
-     decode with `pb_decode` (copy `pollPathCommand`), and act on it in the
-     main loop.
+     topic frame then the body (copy `Bridge::publish`);
+   - to receive: add the topic to the list in `Bridge::open`, decode it with
+     `pb_decode` in `Bridge::poll`, and act on it in `App::carryOut`
+     (`src/app.cpp`).
 5. Python side: import it from `sim2d_msgs_pb2`, send
    `[topic, msg.SerializeToString()]` or parse the body you receive.
 

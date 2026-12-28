@@ -24,6 +24,7 @@ add_library(sim2d_core STATIC
     src/config.cpp src/config.hpp
     src/map.cpp src/map.hpp
     src/placement.cpp src/world_spec.hpp
+    src/floor_watch.cpp src/floor_watch.hpp
     src/geometry.hpp
     src/profile.hpp
     src/types.hpp
@@ -50,6 +51,9 @@ target_link_libraries(sim2d_collision_test PRIVATE sim2d_core)
 
 add_executable(sim2d_backend_test src/backend_test.cpp)
 target_link_libraries(sim2d_backend_test PRIVATE sim2d_core)
+
+add_executable(sim2d_floor_watch_test src/floor_watch_test.cpp)
+target_link_libraries(sim2d_floor_watch_test PRIVATE sim2d_core)
 
 # ---- GUI app (top-down view, ZeroMQ) ----
 find_package(glfw3 REQUIRED)
@@ -88,7 +92,13 @@ target_include_directories(sim2d_msgs PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/gen
 )
 
-add_executable(parallelverse src/app.cpp)
+add_executable(parallelverse
+    src/app.cpp
+    src/bridge.cpp src/bridge.hpp
+    src/window.cpp src/window.hpp
+    src/map_view.cpp src/map_view.hpp
+    src/watch_view.cpp src/watch_view.hpp
+)
 target_include_directories(parallelverse PRIVATE ${ZMQ_INCLUDE_DIR})
 target_link_libraries(parallelverse PRIVATE sim2d_msgs sim2d_core sim2d_imgui ${ZMQ_LIBRARY})
 

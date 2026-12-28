@@ -320,7 +320,7 @@ planner in the `sim_test` repo).
 
 **Why.** A fleet simulator is for testing traffic and planning, not contact
 physics. Stopping on contact makes a planning failure easy to see (orange for
-walls, red for robots in the GUI) and keeps robots from passing through each
+walls, pink for robots in the GUI) and keeps robots from passing through each
 other.
 
 **Consequences.**
@@ -464,7 +464,7 @@ the ZeroMQ one.
   `/state` suffix, so that world 1 does not also match world 10.
 - Ports are hard-coded. Two sims on one machine conflict.
 
-**Where.** `main`, `pollCommand` and `publishWorldState` in `src/app.cpp`, and
+**Where.** `Bridge` in `src/bridge.cpp`, and
 `docs/communication.md`.
 
 ---
@@ -488,7 +488,7 @@ dependency, so it builds with any toolchain.
 - After you edit the `.proto` file, run `tools/gen_msgs.sh` and commit both
   generated outputs.
 - An incoming message is limited to 64 KiB (the receive buffer in
-  `pollCommand`). A `PathCommand` with the most waypoints fits easily.
+  `Bridge::poll`). A `PathCommand` with the most waypoints fits easily.
 
 **Where.** `proto/`, `gen/`, `third_party/nanopb/`, `tools/gen_msgs.sh`, and
 the "Adding a new message type" section of `docs/communication.md`.
@@ -513,7 +513,7 @@ are rejected. A request/reply call gives that confirmation. Asking with
 - One request is served per main-loop frame. Switching hundreds of robots
   takes hundreds of frames (about 60 per second with v-sync on).
 
-**Where.** `serveControlMode` in `src/app.cpp`, and
+**Where.** `Bridge::serveControlMode` in `src/bridge.cpp`, and
 `tools/set_control_mode.py`.
 
 ---
@@ -538,7 +538,7 @@ a step is running ([D5](#d5)).
   step in that frame.
 - Pausing throws away the time debt, so resuming does not jump ahead.
 
-**Where.** The main loop in `src/app.cpp`.
+**Where.** `App::run` in `src/app.cpp`.
 
 ---
 
@@ -557,7 +557,7 @@ unit clients subscribe to.
   scale it can take longer than the step itself.
 - `finished` is computed on the host as `count > 0 && next >= count`.
 
-**Where.** `publishWorldState` and `encodeRobots` in `src/app.cpp`.
+**Where.** `Bridge::publish` and `encodeRobots` in `src/bridge.cpp`.
 
 ---
 

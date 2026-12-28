@@ -70,12 +70,18 @@ flowchart LR
 | `src/world_spec.hpp` / `src/placement.cpp` | host | `WorldSpec`, movable-cell count, automatic placement |
 | `src/map.hpp` / `src/map.cpp` | host | CSV layout loader (`bs2d::Map`) |
 | `src/config.hpp` / `src/config.cpp` | host | Scene JSON loader |
-| `src/app.cpp` | front end | `parallelverse`: ZeroMQ, protobuf, main loop, GUI |
+| `src/app.cpp` | front end | `parallelverse`: `App` connects messages, simulation and window once per frame |
+| `src/bridge.hpp` / `src/bridge.cpp` | front end | `Bridge`: the ZeroMQ sockets and protobuf messages |
+| `src/window.hpp` / `src/window.cpp` | front end | `Window`: the GLFW window, full screen |
+| `src/map_view.hpp` / `src/map_view.cpp` | front end | `MapView`: draws one world, zoom and pan |
+| `src/floor_watch.hpp` / `src/floor_watch.cpp` | host | `FloorWatch`: heat map, held-up robots and deadlocks of one world. Knows neither the sim nor a planner |
+| `src/watch_view.hpp` / `src/watch_view.cpp` | front end | `WatchView`: shows them in the window |
 | `src/gpu_backend.hpp` / `src/gpu_backend.cpp` | host | The GPU version for `Manager`: collects commands, chooses how each world is stepped |
 | `src/gpu_sim.hpp` / `src/gpu_sim.cu` | sim (GPU) | The step rules as CUDA kernels ([GPU version](gpu.md)) |
 | `src/bench.cpp` | front end | `sim2d_bench`: headless speed test |
 | `src/collision_test.cpp` | test | Collision scenarios run through `Manager` |
 | `src/backend_test.cpp` | test | Compares the CPU or GPU version with a simple reference simulator |
+| `src/floor_watch_test.cpp` | test | `FloorWatch` with robots placed by hand |
 | `src/map_check.cpp` | tool | `sim2d_map_check`: prints a layout as ASCII |
 
 **Layering rule.** `app.cpp` (and any future front end) only calls `Manager`.
@@ -135,19 +141,22 @@ All of this runs on one thread ([D19](design_decisions.md)).
 ```mermaid
 flowchart TD
     A([frame start]) --> B[glfwPollEvents, F11/Esc full screen]
-    B --> C["serveControlMode()<br/>at most 1 REQ answered"]
-    C --> D{"pollCommand()<br/>message waiting?"}
+    B --> C["Bridge::serveControlMode()<br/>at most 1 REQ answered"]
+    C --> D{"Bridge::poll()<br/>message waiting?"}
     D -- "/cmd_path" --> E["Manager::setWaypoints()<br/>+ keep a copy for drawing"]
     D -- "/cmd_vel" --> F["Manager::setVelocity()"]
-    D -- "/cmd_spawn" --> G["spawnRobots()<br/>autoPlace / addRobot"]
+    D -- "/cmd_spawn" --> G["App::addRobots()<br/>autoPlace / addRobot"]
+    D -- "/robot_goal" --> G2["App::setGoal()<br/>only for the deadlock view"]
     E --> D
     F --> D
     G --> D
+    G2 --> D
     D -- none left --> H["accum += elapsed × speed"]
     H --> I{"playing and<br/>accum ≥ dt?"}
     I -- yes --> J["Manager::step()<br/>all worlds"]
-    J --> K["publishWorldState()<br/>every world"]
-    K --> L[accum -= dt] --> I
+    J --> K["Bridge::publish()<br/>every world"]
+    K --> K2["FloorWatch::look()<br/>5 times a simulated second"]
+    K2 --> L[accum -= dt] --> I
     I -- no --> M["draw Controls + Map tab<br/>(reads RobotState)"]
     M --> N[glfwSwapBuffers, v-sync] --> A
 ```
@@ -287,7 +296,7 @@ rejects the command and the sim prints why.
 sequenceDiagram
     autonumber
     participant C as Client / "Add robots" button
-    participant App as spawnRobots()
+    participant App as App::addRobots()
     participant M as Manager
     participant P as placeRobots()
     participant B as SpawnCmd buffer
@@ -339,7 +348,7 @@ stateDiagram-v2
 | Idle / Moving | `stopped = 0` | blue |
 | Finished | `count > 0 && next >= count` | cyan |
 | WallStop | `stopped = 1`, `hitRobot = 0` | orange |
-| RobotContact | `stopped = 1`, `hitRobot = 1` (`collided` is only set for the step the contact happened) | red |
+| RobotContact | `stopped = 1`, `hitRobot = 1` (`collided` is only set for the step the contact happened) | pink |
 
 ---
 

@@ -7,6 +7,7 @@
 //   /cmd_path          PathCommand  subscribed by sim2d_app
 //   /cmd_spawn         SpawnCommand subscribed by sim2d_app
 //   /cmd_vel           VelocityCommand subscribed by sim2d_app
+//   /robot_goal        RobotGoal    subscribed by sim2d_app (optional, for the window)
 //
 // Service (ZeroMQ REQ/REP, sim2d_app binds tcp://*:5557):
 //   ControlModeRequest -> ControlModeResponse
@@ -99,6 +100,19 @@ message VelocityCommand {
   uint32 robot_id = 3;
   float linear = 4;   // m/s, negative drives backwards
   float angular = 5;  // rad/s, positive turns left
+}
+
+// Tells the window what a robot is meant to do. It does not move the robot; it
+// only lets the window see that a robot is held up or in a deadlock. Optional:
+// without it the window goes by the robot's path or speed command. Send it when
+// something changes. No goal = nothing to do. `waits_for` is the robot that has
+// to drive on first; leave it out if there is none.
+message RobotGoal {
+  Header header = 1;
+  uint32 world_id = 2;
+  uint32 robot_id = 3;
+  Pose2D goal = 4;
+  optional uint32 waits_for = 5;
 }
 
 // Service request: read or change one robot's control mode. The world is found

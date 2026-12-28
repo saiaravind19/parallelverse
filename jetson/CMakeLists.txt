@@ -57,7 +57,8 @@ target_link_libraries(madrona_jetson PUBLIC Threads::Threads)
 # ---- The simulator ----
 add_library(sim2d_core STATIC
     ${REPO}/src/sim.cpp ${REPO}/src/mgr.cpp ${REPO}/src/config.cpp
-    ${REPO}/src/map.cpp ${REPO}/src/placement.cpp)
+    ${REPO}/src/map.cpp ${REPO}/src/placement.cpp
+    ${REPO}/src/floor_watch.cpp)
 target_include_directories(sim2d_core PUBLIC ${REPO}/src)
 target_compile_definitions(sim2d_core PUBLIC
     SIM2D_MAX_WAYPOINTS=${SIM2D_MAX_WAYPOINTS} SIM2D_MAX_MAP_DIM=${SIM2D_MAX_MAP_DIM})
@@ -67,7 +68,7 @@ target_link_libraries(sim2d_core PUBLIC madrona_jetson nlohmann_json::nlohmann_j
 include(${REPO}/cmake/gpu.cmake)
 sim2d_add_gpu(sim2d_core)
 
-foreach(t collision_test backend_test bench map_check)
+foreach(t collision_test backend_test floor_watch_test bench map_check)
     add_executable(sim2d_${t} ${REPO}/src/${t}.cpp)
     target_link_libraries(sim2d_${t} PRIVATE sim2d_core)
 endforeach()
@@ -92,7 +93,8 @@ if(glfw3_FOUND AND OpenGL_FOUND AND ZMQ_INCLUDE_DIR AND ZMQ_LIBRARY)
         ${REPO}/third_party/nanopb/pb_decode.c ${REPO}/gen/sim2d_msgs.pb.c)
     target_include_directories(sim2d_msgs PUBLIC ${REPO}/third_party/nanopb ${REPO}/gen)
 
-    add_executable(parallelverse ${REPO}/src/app.cpp)
+    add_executable(parallelverse ${REPO}/src/app.cpp ${REPO}/src/bridge.cpp
+        ${REPO}/src/window.cpp ${REPO}/src/map_view.cpp ${REPO}/src/watch_view.cpp)
     target_include_directories(parallelverse PRIVATE ${ZMQ_INCLUDE_DIR})
     target_link_libraries(parallelverse PRIVATE sim2d_msgs sim2d_core sim2d_imgui ${ZMQ_LIBRARY})
 else()

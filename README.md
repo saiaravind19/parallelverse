@@ -108,10 +108,11 @@ jetson/build.sh                    # the programs go into build-jetson/
 cd build                           # Jetson: cd build-jetson
 ./sim2d_collision_test
 ./sim2d_backend_test               # compares with a simple reference simulator
+./sim2d_floor_watch_test           # heat map and deadlock detection
 ./sim2d_bench 64 300 200           # speed: worlds, robots per world, steps
 ```
 
-Add `--gpu` to any of them to test the GPU version.
+Add `--gpu` to any of them except `sim2d_floor_watch_test` to test the GPU version.
 
 ### Run
 
@@ -137,6 +138,25 @@ uv run make_scene.py                                  # build a scene from layou
 uv run publish_waypoints.py 0 0 "2.5,9.5 5.5,9.5"     # world 0, robot 0
 uv run spawn_robots.py 0 --count 20                   # add robots while running
 ```
+
+### Heat map and deadlocks
+
+- **Show heat map** colours the cells by how much of the last minute or so a
+  robot was in them: the brighter the red, the more traffic.
+- A robot that wants to drive but has stood still for 10 seconds is **held up**
+  (yellow ring).
+- Held-up robots that wait for each other in a circle are a **deadlock** (white
+  rings joined by lines). The world's tab says so, and **Show** jumps to it.
+
+This works with any planner. If yours hands out only a few cells at a time, let
+it send each robot's goal too ([how](docs/communication.md#goals-for-the-deadlock-view)):
+
+```bash
+uv run publish_goal.py 0 1 "8.5,3.5" --waits-for 2    # robot 1 waits for robot 2
+```
+
+The numbers (10 seconds, one minute, ...) are in `WatchSettings` in
+`src/floor_watch.hpp`.
 
 More detail: [layout rules](docs/layout_rules.md),
 [scene guide](docs/make_scene_guide.md),
