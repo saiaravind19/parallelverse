@@ -1,0 +1,31 @@
+--- a/include/madrona/macros.hpp	2026-12-24 00:47:52
++++ b/include/madrona/macros.hpp	2026-12-24 00:47:52
+@@ -22,7 +22,7 @@
+ 
+ #if defined(__x86_64__) || defined(_M_X64)
+ #define MADRONA_X64 (1)
+-#elif defined (__arm64__) || defined(_M_ARM64)
++#elif defined (__arm64__) || defined(__aarch64__) || defined(_M_ARM64)
+ #define MADRONA_ARM (1)
+ #elif !defined (MADRONA_GPU_MODE)
+ #error "Unsupported architecture"
+--- a/include/madrona/memory.inl	2026-12-24 00:47:52
++++ b/include/madrona/memory.inl	2026-12-24 00:47:52
+@@ -13,7 +13,7 @@
+ 
+ void * rawAllocAligned(size_t num_bytes, size_t alignment)
+ {
+-#if defined(_LIBCPP_VERSION)
++#if defined(_LIBCPP_VERSION) || defined(__GLIBCXX__)
+     return std::aligned_alloc(alignment, num_bytes);
+ #elif defined(MADRONA_MSVC)
+     return _aligned_malloc(num_bytes, alignment);
+@@ -24,7 +24,7 @@
+ 
+ void rawDeallocAligned(void *ptr)
+ {
+-#if defined(_LIBCPP_VERSION)
++#if defined(_LIBCPP_VERSION) || defined(__GLIBCXX__)
+     free(ptr);
+ #elif defined(MADRONA_MSVC)
+     _aligned_free(ptr);

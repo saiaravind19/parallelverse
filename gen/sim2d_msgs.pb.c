@@ -30,6 +30,9 @@ PB_BIND(sim2d_msgs_SpawnCommand, sim2d_msgs_SpawnCommand, AUTO)
 PB_BIND(sim2d_msgs_VelocityCommand, sim2d_msgs_VelocityCommand, AUTO)
 
 
+PB_BIND(sim2d_msgs_StateAnswered, sim2d_msgs_StateAnswered, AUTO)
+
+
 PB_BIND(sim2d_msgs_ControlModeRequest, sim2d_msgs_ControlModeRequest, AUTO)
 
 

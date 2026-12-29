@@ -1,0 +1,4 @@
+For Apple Silicon Macs with macOS 15 or newer. CPU only (no --gpu).
+Install:  brew install glfw zeromq
+The programs are not signed by Apple. If macOS blocks them, run this once in this folder:
+  xattr -dr com.apple.quarantine .

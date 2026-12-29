@@ -1,5 +1,10 @@
+/**
+ * @file map.cpp
+ * @brief Implementation of bs2d::loadMapCSV().
+ */
 #include "map.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <vector>
 
@@ -7,7 +12,7 @@ namespace bs2d {
 
 namespace {
 
-// Split one CSV line. Commas inside double quotes do not split fields.
+/// Split one CSV line and trim each field. Commas inside double quotes do not split fields.
 std::vector<std::string> splitCSV(const std::string &line)
 {
     std::vector<std::string> out;
@@ -32,13 +37,22 @@ std::vector<std::string> splitCSV(const std::string &line)
     return out;
 }
 
-enum class Cell { Empty, Free, Wall, Invalid };
+/// What a CSV field means.
+enum class Cell {
+    Empty,   ///< blank: outside the layout, a wall
+    Free,    ///< drivable: a tuple or "0"
+    Wall,    ///< "1"
+    Invalid, ///< anything else (allowed only outside the grid)
+};
 
-// Layout rules (see docs/layout_rules.md):
-//   "(a,b,c,d)"  drivable cell (arrows are kept as direction rules in Map::dirs)
-//   "0"          drivable cell (legacy occupancy format)
-//   "1"          wall cell (legacy occupancy format)
-//   ""           empty: outside the layout, treated as wall
+/**
+ * @brief Classify one field (see docs/layout_rules.md).
+ *
+ * - `"(a,b,c,d)"`: drivable cell (arrows are kept as direction rules in Map::dirs)
+ * - `"0"`: drivable cell (legacy occupancy format)
+ * - `"1"`: wall cell (legacy occupancy format)
+ * - `""`: empty, outside the layout, treated as a wall
+ */
 Cell classify(const std::string &f)
 {
     if (f.empty()) return Cell::Empty;
@@ -93,6 +107,7 @@ bool loadMapCSV(const std::string &path, Map &out, std::string &err)
     out.originY = 0.f;
     out.occupied.assign(width * height, 1); // wall unless drivable
     out.dirs.assign(width * height, 0);
+    out.zones.assign(width * height, 0);
 
     for (int32_t r = 0; r < height; r++) {
         for (int32_t c = 0; c < width; c++) {
@@ -119,6 +134,10 @@ bool loadMapCSV(const std::string &path, Map &out, std::string &err)
                     if (ch == '<') d |= 8;
                 }
                 out.dirs[(height - 1 - r) * width + c] = d;
+                // "(a,b,c,d,Z)": the fifth part is the zone.
+                if (std::count(field.begin(), field.end(), ',') == 4) {
+                    out.zones[(height - 1 - r) * width + c] = field[field.size() - 2];
+                }
             }
         }
     }

@@ -1,0 +1,371 @@
+{
+  "dt": 0.04,
+  "worlds": [
+    {
+      "name": "warehouse_sorting",
+      "map": "../maps/warehouse.csv",
+      "robots": [
+        {
+          "x": 0.5,
+          "y": 69.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 69.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 68.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 68.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 57.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 57.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 56.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 56.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 55.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 55.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 54.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 54.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 43.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 43.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 42.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 42.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 41.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 41.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 40.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 40.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 29.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 29.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 28.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 28.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 27.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 27.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 26.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 26.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 15.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 15.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 14.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 14.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 13.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 13.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 12.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 12.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 1.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 1.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 0.5,
+          "y": 0.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        },
+        {
+          "x": 20.5,
+          "y": 0.5,
+          "theta": 0.0,
+          "radius": 0.3,
+          "vmax": 2.0,
+          "amax": 1.0,
+          "omegamax": 1.0
+        }
+      ]
+    }
+  ]
+}

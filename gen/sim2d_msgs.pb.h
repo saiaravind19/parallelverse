@@ -61,6 +61,7 @@ typedef struct _sim2d_msgs_WorldState {
     sim2d_msgs_Header header;
     uint32_t world_id;
     pb_callback_t robots;
+    uint32_t robots_wanted; /* so many more were asked for in the window; the planner places them (SpawnCommand) */
 } sim2d_msgs_WorldState;
 
 /* Sets the path for one robot. An empty path clears it. */
@@ -89,6 +90,7 @@ typedef struct _sim2d_msgs_SpawnCommand {
     float vmax;
     float amax;
     float omegamax;
+    sim2d_msgs_ControlMode control_mode; /* mode to start in; unspecified = waypoints */
 } sim2d_msgs_SpawnCommand;
 
 /* Drives one robot directly (like geometry_msgs/Twist, planar). Only used while
@@ -103,6 +105,14 @@ typedef struct _sim2d_msgs_VelocityCommand {
     float linear; /* m/s, negative drives backwards */
     float angular; /* rad/s, positive turns left */
 } sim2d_msgs_VelocityCommand;
+
+/* Optional: "my commands for the state with this header.seq are sent". A world
+ that gets it never runs more than two steps ahead of its planner, however fast
+ the window is set. Without it the sim never waits. */
+typedef struct _sim2d_msgs_StateAnswered {
+    uint32_t world_id;
+    uint64_t seq;
+} sim2d_msgs_StateAnswered;
 
 /* Service request: read or change one robot's control mode. The world is found
  by world_name, or by world_id when world_name is empty. With mode
@@ -143,6 +153,7 @@ extern "C" {
 
 
 
+#define sim2d_msgs_SpawnCommand_control_mode_ENUMTYPE sim2d_msgs_ControlMode
 
 
 #define sim2d_msgs_ControlModeRequest_mode_ENUMTYPE sim2d_msgs_ControlMode
@@ -155,20 +166,22 @@ extern "C" {
 #define sim2d_msgs_Pose2D_init_default           {0, 0, 0}
 #define sim2d_msgs_Path_init_default             {false, sim2d_msgs_Header_init_default, {{NULL}, NULL}}
 #define sim2d_msgs_RobotState_init_default       {0, false, sim2d_msgs_Pose2D_init_default, 0, 0, 0, 0, 0, 0, _sim2d_msgs_ControlMode_MIN}
-#define sim2d_msgs_WorldState_init_default       {false, sim2d_msgs_Header_init_default, 0, {{NULL}, NULL}}
+#define sim2d_msgs_WorldState_init_default       {false, sim2d_msgs_Header_init_default, 0, {{NULL}, NULL}, 0}
 #define sim2d_msgs_PathCommand_init_default      {false, sim2d_msgs_Header_init_default, 0, 0, false, sim2d_msgs_Path_init_default}
-#define sim2d_msgs_SpawnCommand_init_default     {false, sim2d_msgs_Header_init_default, 0, 0, false, sim2d_msgs_Pose2D_init_default, 0, 0, 0, 0}
+#define sim2d_msgs_SpawnCommand_init_default     {false, sim2d_msgs_Header_init_default, 0, 0, false, sim2d_msgs_Pose2D_init_default, 0, 0, 0, 0, _sim2d_msgs_ControlMode_MIN}
 #define sim2d_msgs_VelocityCommand_init_default  {false, sim2d_msgs_Header_init_default, 0, 0, 0, 0}
+#define sim2d_msgs_StateAnswered_init_default    {0, 0}
 #define sim2d_msgs_ControlModeRequest_init_default {"", 0, 0, _sim2d_msgs_ControlMode_MIN}
 #define sim2d_msgs_ControlModeResponse_init_default {0, "", "", 0, 0, _sim2d_msgs_ControlMode_MIN}
 #define sim2d_msgs_Header_init_zero              {0, "", 0}
 #define sim2d_msgs_Pose2D_init_zero              {0, 0, 0}
 #define sim2d_msgs_Path_init_zero                {false, sim2d_msgs_Header_init_zero, {{NULL}, NULL}}
 #define sim2d_msgs_RobotState_init_zero          {0, false, sim2d_msgs_Pose2D_init_zero, 0, 0, 0, 0, 0, 0, _sim2d_msgs_ControlMode_MIN}
-#define sim2d_msgs_WorldState_init_zero          {false, sim2d_msgs_Header_init_zero, 0, {{NULL}, NULL}}
+#define sim2d_msgs_WorldState_init_zero          {false, sim2d_msgs_Header_init_zero, 0, {{NULL}, NULL}, 0}
 #define sim2d_msgs_PathCommand_init_zero         {false, sim2d_msgs_Header_init_zero, 0, 0, false, sim2d_msgs_Path_init_zero}
-#define sim2d_msgs_SpawnCommand_init_zero        {false, sim2d_msgs_Header_init_zero, 0, 0, false, sim2d_msgs_Pose2D_init_zero, 0, 0, 0, 0}
+#define sim2d_msgs_SpawnCommand_init_zero        {false, sim2d_msgs_Header_init_zero, 0, 0, false, sim2d_msgs_Pose2D_init_zero, 0, 0, 0, 0, _sim2d_msgs_ControlMode_MIN}
 #define sim2d_msgs_VelocityCommand_init_zero     {false, sim2d_msgs_Header_init_zero, 0, 0, 0, 0}
+#define sim2d_msgs_StateAnswered_init_zero       {0, 0}
 #define sim2d_msgs_ControlModeRequest_init_zero  {"", 0, 0, _sim2d_msgs_ControlMode_MIN}
 #define sim2d_msgs_ControlModeResponse_init_zero {0, "", "", 0, 0, _sim2d_msgs_ControlMode_MIN}
 
@@ -193,6 +206,7 @@ extern "C" {
 #define sim2d_msgs_WorldState_header_tag         1
 #define sim2d_msgs_WorldState_world_id_tag       2
 #define sim2d_msgs_WorldState_robots_tag         3
+#define sim2d_msgs_WorldState_robots_wanted_tag  4
 #define sim2d_msgs_PathCommand_header_tag        1
 #define sim2d_msgs_PathCommand_world_id_tag      2
 #define sim2d_msgs_PathCommand_robot_id_tag      3
@@ -205,11 +219,14 @@ extern "C" {
 #define sim2d_msgs_SpawnCommand_vmax_tag         6
 #define sim2d_msgs_SpawnCommand_amax_tag         7
 #define sim2d_msgs_SpawnCommand_omegamax_tag     8
+#define sim2d_msgs_SpawnCommand_control_mode_tag 9
 #define sim2d_msgs_VelocityCommand_header_tag    1
 #define sim2d_msgs_VelocityCommand_world_id_tag  2
 #define sim2d_msgs_VelocityCommand_robot_id_tag  3
 #define sim2d_msgs_VelocityCommand_linear_tag    4
 #define sim2d_msgs_VelocityCommand_angular_tag   5
+#define sim2d_msgs_StateAnswered_world_id_tag    1
+#define sim2d_msgs_StateAnswered_seq_tag         2
 #define sim2d_msgs_ControlModeRequest_world_name_tag 1
 #define sim2d_msgs_ControlModeRequest_world_id_tag 2
 #define sim2d_msgs_ControlModeRequest_robot_id_tag 3
@@ -261,7 +278,8 @@ X(a, STATIC,   SINGULAR, UENUM,    control_mode,      9)
 #define sim2d_msgs_WorldState_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  header,            1) \
 X(a, STATIC,   SINGULAR, UINT32,   world_id,          2) \
-X(a, CALLBACK, REPEATED, MESSAGE,  robots,            3)
+X(a, CALLBACK, REPEATED, MESSAGE,  robots,            3) \
+X(a, STATIC,   SINGULAR, UINT32,   robots_wanted,     4)
 #define sim2d_msgs_WorldState_CALLBACK pb_default_field_callback
 #define sim2d_msgs_WorldState_DEFAULT NULL
 #define sim2d_msgs_WorldState_header_MSGTYPE sim2d_msgs_Header
@@ -285,7 +303,8 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  pose,              4) \
 X(a, STATIC,   SINGULAR, FLOAT,    radius,            5) \
 X(a, STATIC,   SINGULAR, FLOAT,    vmax,              6) \
 X(a, STATIC,   SINGULAR, FLOAT,    amax,              7) \
-X(a, STATIC,   SINGULAR, FLOAT,    omegamax,          8)
+X(a, STATIC,   SINGULAR, FLOAT,    omegamax,          8) \
+X(a, STATIC,   SINGULAR, UENUM,    control_mode,      9)
 #define sim2d_msgs_SpawnCommand_CALLBACK NULL
 #define sim2d_msgs_SpawnCommand_DEFAULT NULL
 #define sim2d_msgs_SpawnCommand_header_MSGTYPE sim2d_msgs_Header
@@ -300,6 +319,12 @@ X(a, STATIC,   SINGULAR, FLOAT,    angular,           5)
 #define sim2d_msgs_VelocityCommand_CALLBACK NULL
 #define sim2d_msgs_VelocityCommand_DEFAULT NULL
 #define sim2d_msgs_VelocityCommand_header_MSGTYPE sim2d_msgs_Header
+
+#define sim2d_msgs_StateAnswered_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   world_id,          1) \
+X(a, STATIC,   SINGULAR, UINT64,   seq,               2)
+#define sim2d_msgs_StateAnswered_CALLBACK NULL
+#define sim2d_msgs_StateAnswered_DEFAULT NULL
 
 #define sim2d_msgs_ControlModeRequest_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   world_name,        1) \
@@ -327,6 +352,7 @@ extern const pb_msgdesc_t sim2d_msgs_WorldState_msg;
 extern const pb_msgdesc_t sim2d_msgs_PathCommand_msg;
 extern const pb_msgdesc_t sim2d_msgs_SpawnCommand_msg;
 extern const pb_msgdesc_t sim2d_msgs_VelocityCommand_msg;
+extern const pb_msgdesc_t sim2d_msgs_StateAnswered_msg;
 extern const pb_msgdesc_t sim2d_msgs_ControlModeRequest_msg;
 extern const pb_msgdesc_t sim2d_msgs_ControlModeResponse_msg;
 
@@ -339,6 +365,7 @@ extern const pb_msgdesc_t sim2d_msgs_ControlModeResponse_msg;
 #define sim2d_msgs_PathCommand_fields &sim2d_msgs_PathCommand_msg
 #define sim2d_msgs_SpawnCommand_fields &sim2d_msgs_SpawnCommand_msg
 #define sim2d_msgs_VelocityCommand_fields &sim2d_msgs_VelocityCommand_msg
+#define sim2d_msgs_StateAnswered_fields &sim2d_msgs_StateAnswered_msg
 #define sim2d_msgs_ControlModeRequest_fields &sim2d_msgs_ControlModeRequest_msg
 #define sim2d_msgs_ControlModeResponse_fields &sim2d_msgs_ControlModeResponse_msg
 
@@ -352,7 +379,8 @@ extern const pb_msgdesc_t sim2d_msgs_ControlModeResponse_msg;
 #define sim2d_msgs_Header_size                   39
 #define sim2d_msgs_Pose2D_size                   15
 #define sim2d_msgs_RobotState_size               48
-#define sim2d_msgs_SpawnCommand_size             90
+#define sim2d_msgs_SpawnCommand_size             92
+#define sim2d_msgs_StateAnswered_size            17
 #define sim2d_msgs_VelocityCommand_size          63
 
 #ifdef __cplusplus

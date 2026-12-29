@@ -9,6 +9,7 @@ protobuf body (definitions in `proto/sim2d_msgs.proto`).
 | `/cmd_path` | `PathCommand` | clients -> sim | sim SUB binds `tcp://*:5556` |
 | `/cmd_vel` | `VelocityCommand` | clients -> sim | same SUB socket (5556) |
 | `/cmd_spawn` | `SpawnCommand` | clients -> sim | same SUB socket (5556) |
+| `/state_answered` | `StateAnswered` | clients -> sim | same SUB socket (5556), optional |
 | service | `ControlModeRequest` -> `ControlModeResponse` | clients <-> sim | sim REP binds `tcp://*:5557` |
 
 Clients connect (PUB for commands, SUB for state). Many clients can connect to
@@ -42,6 +43,10 @@ When it publishes: once per simulation step, one `WorldState` per world, so at
 `seq` (step counter) and `stamp_ms` (simulated time). Pausing stops state
 messages.
 
+A turn is a waypoint too: give the same position again with another `theta`, and
+the robot turns on the spot to that heading before it goes on. For all other
+waypoints `theta` does not count: the robot faces where it drives.
+
 How to command a robot: publish a `PathCommand` on `/cmd_path`. A command takes
 effect on the next step and clears the robot's stopped / collided flags. An
 empty path clears the path. A path longer than `SIM2D_MAX_WAYPOINTS` is ignored
@@ -68,15 +73,30 @@ uv run publish_velocity.py <world> <robot> <linear> <angular> [--hold seconds]
 
 ## Adding robots while it runs
 
-Publish a `SpawnCommand` on `/cmd_spawn` (or use the Add robots button, or
+Publish a `SpawnCommand` on `/cmd_spawn` (or use
 `tools/spawn_robots.py`): `count` robots placed automatically, or one robot at
 `pose`. New robots get the next ids. A world never holds more robots than it has
 movable cells (cells with an arrow, or every free cell if the layout has no
 arrows), nor more than its robot slots (`--max-robots`). The sim prints why a
-spawn was refused.
+spawn was refused. `control_mode` = `CONTROL_MODE_VELOCITY` lets the robot start
+in velocity mode.
+
+The **Add robots** button places robots itself while no planner is connected. As
+soon as one has placed a robot with a `pose`, the button only asks: `robots_wanted` in
+`WorldState` says how many more are wanted, and the planner places them with one
+`SpawnCommand` with a `pose` each, in cells it has promised to nobody. Every
+robot placed that way lowers the number by one.
 
 How to tell a robot is done: in `RobotState`, `finished` is true when it has
 reached its last waypoint; `stopped` and `hit_robot` tell you why it halted.
+
+## Running faster than real time
+
+At 20 times real time a step takes 2 ms. A planner that needs longer would steer
+by old positions. So it may publish `StateAnswered` on `/state_answered` after the
+commands for a state, with the `header.seq` of that state. The simulator then runs
+at most two steps ahead of it, and the window shows the speed that is left. If a
+planner is silent for a second, the simulator goes on without it.
 
 ## Adding a new message type
 
@@ -87,12 +107,12 @@ reached its last waypoint; `stopped` and `hit_robot` tell you why it halted.
    regenerates `gen/sim2d_msgs.pb.c/.h` (simulator) and
    `tools/sim2d_msgs_pb2.py` (Python).
 3. Pick a topic name (for example `/world_<w>/events`).
-4. Simulator side (`src/app.cpp`):
+4. Simulator side (`src/bridge.cpp`):
    - to publish: fill the generated struct, encode with `pb_encode`, send the
-     topic frame then the body (copy `publishWorldState`);
-   - to receive: add `zmq_setsockopt(sub, ZMQ_SUBSCRIBE, "<topic>", ...)`,
-     decode with `pb_decode` (copy `pollPathCommand`), and act on it in the
-     main loop.
+     topic frame then the body (copy `Bridge::publish`);
+   - to receive: add the topic to the list in `Bridge::open`, decode it with
+     `pb_decode` in `Bridge::poll`, and act on it in `App::carryOut`
+     (`src/app.cpp`).
 5. Python side: import it from `sim2d_msgs_pb2`, send
    `[topic, msg.SerializeToString()]` or parse the body you receive.
 

@@ -1,0 +1,6 @@
+For Ubuntu 24.04 on ARM (aarch64). The GPU version is for the Jetson AGX Xavier.
+It does not start on Ubuntu 20.04 or 22.04, which have an older C library.
+Install:  sudo apt install libglfw3 libzmq5 libgl1 libopengl0
+For --gpu, a CUDA 12.2 driver is needed. On JetPack 5 that is NVIDIA's package
+cuda-compat-12-2, with /usr/local/cuda-12.2/compat in LD_LIBRARY_PATH.
+Built and tested on an AGX Xavier.

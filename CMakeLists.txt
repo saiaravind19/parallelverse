@@ -5,6 +5,8 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/external/madrona/cmake/madrona_init.cmake")
 project(MultiWorldSim2D LANGUAGES C CXX)
 
 include(setup)
+# Madrona's own GPU backend is not used. Ours is in cmake/gpu.cmake.
+set(MADRONA_DISABLE_CUDA ON)
 include(dependencies)
 
 add_subdirectory(external)
@@ -18,10 +20,13 @@ find_package(nlohmann_json 3.2 REQUIRED)
 
 add_library(sim2d_core STATIC
     src/sim.cpp src/sim.hpp
-    src/mgr.cpp src/mgr.hpp
+    src/mgr.cpp src/mgr.hpp src/step_pool.hpp
     src/config.cpp src/config.hpp
     src/map.cpp src/map.hpp
     src/placement.cpp src/world_spec.hpp
+    src/floor_plan.cpp src/floor_plan.hpp
+    src/heat_map.cpp src/heat_map.hpp
+    src/parcel_counter.cpp src/parcel_counter.hpp
     src/geometry.hpp
     src/profile.hpp
     src/types.hpp
@@ -39,8 +44,24 @@ target_link_libraries(sim2d_core
         nlohmann_json::nlohmann_json
 )
 
+# GPU version (src/gpu_sim.cu), if CUDA is installed: -DSIM2D_GPU=AUTO/ON/OFF
+include(cmake/gpu.cmake)
+sim2d_add_gpu(sim2d_core)
+
 add_executable(sim2d_collision_test src/collision_test.cpp)
 target_link_libraries(sim2d_collision_test PRIVATE sim2d_core)
+
+add_executable(sim2d_backend_test src/backend_test.cpp)
+target_link_libraries(sim2d_backend_test PRIVATE sim2d_core)
+
+add_executable(sim2d_floor_plan_test src/floor_plan_test.cpp)
+target_link_libraries(sim2d_floor_plan_test PRIVATE sim2d_core)
+
+add_executable(sim2d_parcel_counter_test src/parcel_counter_test.cpp)
+target_link_libraries(sim2d_parcel_counter_test PRIVATE sim2d_core)
+
+add_executable(sim2d_heat_map_test src/heat_map_test.cpp)
+target_link_libraries(sim2d_heat_map_test PRIVATE sim2d_core)
 
 # ---- GUI app (top-down view, ZeroMQ) ----
 find_package(glfw3 REQUIRED)
@@ -79,7 +100,14 @@ target_include_directories(sim2d_msgs PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/gen
 )
 
-add_executable(parallelverse src/app.cpp)
+add_executable(parallelverse
+    src/app.cpp
+    src/bridge.cpp src/bridge.hpp
+    src/window.cpp src/window.hpp
+    src/map_view.cpp src/map_view.hpp
+    src/floor_view.cpp src/floor_view.hpp
+    src/heat_view.cpp src/heat_view.hpp
+)
 target_include_directories(parallelverse PRIVATE ${ZMQ_INCLUDE_DIR})
 target_link_libraries(parallelverse PRIVATE sim2d_msgs sim2d_core sim2d_imgui ${ZMQ_LIBRARY})
 
@@ -88,3 +116,14 @@ target_link_libraries(sim2d_map_check PRIVATE sim2d_core)
 
 add_executable(sim2d_bench src/bench.cpp)
 target_link_libraries(sim2d_bench PRIVATE sim2d_core)
+
+# ---- API reference (optional): cmake --build build --target api_docs ----
+find_package(Doxygen)
+if(DOXYGEN_FOUND)
+    add_custom_target(api_docs
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_SOURCE_DIR}/build/docs
+        COMMAND ${DOXYGEN_EXECUTABLE} docs/Doxyfile
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Building the API reference in build/docs/html"
+        VERBATIM)
+endif()
